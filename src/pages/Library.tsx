@@ -41,7 +41,9 @@ export default function Library({ kind, title }: { kind: string; title: string }
   // (was component-local state, which reset to "titles" on remount → "bounced to Movies").
   const [params, setParams] = useSearchParams();
   const view: "home" | "all" = params.get("view") === "all" ? "all" : "home";
-  const tab: "titles" | "collections" = params.get("tab") === "collections" ? "collections" : "titles";
+  // a library of the owner's own videos: no collections, and wide cards (a still is a wide picture)
+  const videos = !!useLibraries().find((l) => l.kind === kind)?.videos;
+  const tab: "titles" | "collections" = !videos && params.get("tab") === "collections" ? "collections" : "titles";
   const setTab = (t: "titles" | "collections") => setParams((prev) => {
     const p = new URLSearchParams(prev);
     if (t === "collections") p.set("tab", "collections"); else p.delete("tab");
@@ -59,10 +61,12 @@ export default function Library({ kind, title }: { kind: string; title: string }
     setUnwatched(params.get("unwatched") === "1");
   }, [params]);
   // One view toggle for the whole library — titles AND collections render as posters or cards.
-  const [viewMode, setViewMode] = useState<"poster" | "card">(() => {
+  const [savedView, setViewMode] = useState<"poster" | "card">(() => {
     try { return (localStorage.getItem("mgx_lib_view") as "poster" | "card") || "poster"; } catch { return "poster"; }
   });
-  const pickView = (v: "poster" | "card") => { setViewMode(v); try { localStorage.setItem("mgx_lib_view", v); } catch { /* */ } };
+  const [videoView, setVideoView] = useState<"poster" | "card">("card");
+  const viewMode = videos ? videoView : savedView;
+  const pickView = (v: "poster" | "card") => { if (videos) { setVideoView(v); return; } setViewMode(v); try { localStorage.setItem("mgx_lib_view", v); } catch { /* */ } };
   // Opt-in: show logo art on title cards instead of the title text. Off by default (some
   // people prefer plain text); those who want auto logos can flip it on, per device.
   const [cardLogos, setCardLogos] = useState<boolean>(() => {
@@ -121,7 +125,7 @@ export default function Library({ kind, title }: { kind: string; title: string }
 
         {/* toolbar — one clean row: tab switch · genre/sort · view toggle */}
         <div className="mb-7 flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-1 rounded-full p-1" style={{ background: "rgba(255,255,255,0.06)" }}>
+          <div className="flex items-center gap-1 rounded-full p-1" style={{ background: "rgba(255,255,255,0.06)", display: videos ? "none" : undefined }}>
             {(["titles", "collections"] as const).map((t) => (
               <button key={t} onClick={() => setTab(t)} className="rounded-full px-4 py-1.5 text-[13px] font-semibold capitalize transition"
                 style={tab === t ? { background: "rgba(255,255,255,0.92)", color: "#000" } : { color: "var(--color-fog-400,#9a9ab0)" }}>
@@ -142,7 +146,7 @@ export default function Library({ kind, title }: { kind: string; title: string }
             </>
           ) : null}
           {/* Opt-in logo art on title cards — only relevant in card view */}
-          {viewMode === "card" && tab === "titles" ? (
+          {viewMode === "card" && tab === "titles" && !videos ? (
             <button onClick={toggleCardLogos} aria-pressed={cardLogos} title="Show logo art on cards"
               className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-semibold transition"
               style={cardLogos
@@ -350,7 +354,7 @@ function TitleCard({ it, logos = false }: { it: Item; logos?: boolean }) {
       {/* Single titles: meta pill at the top-left, matching the collection badge placement */}
       {!isColl ? (
         <div className="absolute left-4 top-3 flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.1em] backdrop-blur" style={{ background: "rgba(0,0,0,0.42)" }}>
-          <span style={{ color: "var(--color-brand-soft)" }}>{it.kind === "movie" ? "Film" : "Series"}</span>
+          <span style={{ color: "var(--color-brand-soft)" }}>{String(it.id).startsWith("fs-v-") ? "Video" : it.kind === "movie" ? "Film" : "Series"}</span>
           {it.year ? <><span style={{ opacity: 0.4, color: "#fff" }}>·</span><span style={{ color: "rgba(255,255,255,0.85)" }}>{it.year}</span></> : null}
           {it.contentRating ? <><span style={{ opacity: 0.4, color: "#fff" }}>·</span><span style={{ color: "rgba(255,255,255,0.85)" }}>{it.contentRating}</span></> : null}
         </div>

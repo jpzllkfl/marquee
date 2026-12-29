@@ -411,6 +411,9 @@ function StreamCard({ s }: { s: StudioSession }) {
   const dur = (s.duration || 7_200_000) / 1000;
   const initial = s.watcher?.[0]?.toUpperCase() || "?";
   const [stopping, setStopping] = useState(false);
+  // A stream Marquee itself is sending: the owner may say why, and the viewer's player shows it.
+  const [asking, setAsking] = useState(false);
+  const [reason, setReason] = useState("");
   // Tick the progress smoothly between the 15s session polls so it feels live.
   const [livePct, setLivePct] = useState(s.pct);
   useEffect(() => { setLivePct(s.pct); }, [s.pct]);
@@ -422,17 +425,33 @@ function StreamCard({ s }: { s: StudioSession }) {
   const stop = async () => {
     if (stopping) return;
     setStopping(true);
-    await api.studioStop(s.sessionId).catch(() => {});
+    setAsking(false);
+    await api.studioStop(s.sessionId, s.marquee ? reason.trim() : undefined).catch(() => {});
+    setReason("");
     setTimeout(() => { qc.invalidateQueries({ queryKey: ["studio-sessions"] }); setStopping(false); }, 700);
   };
   return (
     <div className="relative overflow-hidden rounded-3xl ring-1 ring-white/10" style={{ boxShadow: "0 20px 60px rgba(0,0,0,0.5)" }}>
-      <button onClick={stop} disabled={stopping || !s.sessionId} title="Stop playback"
+      <button onClick={() => (s.marquee ? setAsking((a) => !a) : stop())} disabled={stopping || !s.sessionId} title="Stop playback"
         className="absolute right-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11.5px] font-bold backdrop-blur transition disabled:opacity-50"
         style={{ background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,90,90,0.5)", color: "#ff7a7a" }}>
         <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
         {stopping ? "Stopping…" : "Stop"}
       </button>
+      {asking ? (
+        <form onSubmit={(e) => { e.preventDefault(); void stop(); }}
+          className="absolute right-3 top-12 z-20 flex w-[min(300px,calc(100%-24px))] flex-col gap-2 rounded-2xl p-3 ring-1 ring-white/15 backdrop-blur-xl"
+          style={{ background: "rgba(16,16,24,0.92)", boxShadow: "0 16px 40px rgba(0,0,0,0.6)" }}>
+          <input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} maxLength={140}
+            onKeyDown={(e) => { if (e.key === "Escape") setAsking(false); }}
+            placeholder="Why? (optional)" aria-label="A reason the viewer will see (optional)"
+            className="w-full rounded-xl bg-white/[0.07] px-3 py-2 text-[13px] text-white outline-none ring-1 ring-white/10 placeholder:text-white/40 focus:ring-white/30" />
+          <div className="flex items-center justify-end gap-2">
+            <button type="button" onClick={() => setAsking(false)} className="rounded-full px-3 py-1.5 text-[12px] font-bold" style={{ color: "var(--color-fog-400,#9a9ab0)" }}>Cancel</button>
+            <button type="submit" className="rounded-full px-3.5 py-1.5 text-[12px] font-bold text-white" style={{ background: "#d83a3a" }}>Stop stream</button>
+          </div>
+        </form>
+      ) : null}
       {s.art ? <Img src={s.art} alt="" className="absolute inset-0 h-full w-full object-cover" onError={(e) => ((e.currentTarget as HTMLImageElement).style.display = "none")} /> : <div className="absolute inset-0" style={{ background: "#14141c" }} />}
       <div className="absolute inset-0" style={{ background: "linear-gradient(105deg, rgba(6,6,10,0.94) 30%, rgba(6,6,10,0.55) 70%, rgba(6,6,10,0.25))" }} />
       <div className="absolute inset-0" style={{ background: "linear-gradient(to top, rgba(6,6,10,0.9), transparent 60%)" }} />
@@ -1459,6 +1478,8 @@ function StatsPanel() {
   const maxLib = Math.max(1, ...libs.map((l) => l.plays));
   const rec = data?.record;
   const measured = data?.measuredPct ?? 0;
+  const { data: cfg } = useQuery({ queryKey: ["settings"], queryFn: () => api.settings(), staleTime: 300_000 });
+  const hasPlex = !!cfg?.plex_token;                       // a server without Plex has no history to bring in
 
   const reimport = async () => {
     setImporting(true);
@@ -1587,9 +1608,9 @@ function StatsPanel() {
             <button onClick={() => setShowAll((v) => !v)} className="rounded-xl px-3.5 py-2 text-[12.5px] font-bold" style={REQ_QUIET}>
               {showAll ? "Hide the play record" : "Open the play record"}
             </button>
-            <button onClick={reimport} disabled={importing} className="rounded-xl px-3.5 py-2 text-[12.5px] font-bold disabled:opacity-50" style={REQ_QUIET}>
+            {hasPlex ? <button onClick={reimport} disabled={importing} className="rounded-xl px-3.5 py-2 text-[12.5px] font-bold disabled:opacity-50" style={REQ_QUIET}>
               {importing ? "Importing…" : "Re-import Plex history"}
-            </button>
+            </button> : null}
             {rec && rec.measured < rec.plays ? (
               <span className="text-[11.5px]" style={{ color: "var(--color-fog-600,#6a6a80)" }}>
                 {(rec.plays - rec.measured).toLocaleString()} imported plays carry an estimated watch time; everything played through Marquee is measured.
@@ -1694,7 +1715,7 @@ function WatchActivity({ hist, streams }: { hist?: StudioHistory; streams: Studi
       </div>
 
       {streams.length ? (
-        <div className="mb-4 grid grid-cols-1 gap-4 xl:grid-cols-2">{streams.map((s) => <StreamCard key={s.id} s={s} />)}</div>
+        <div className="mb-4 grid grid-cols-1 gap-4 xl:grid-cols-2">{streams.map((s) => <StreamCard key={s.sessionId || s.id} s={s} />)}</div>
       ) : null}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -1949,7 +1970,8 @@ const ART_SCOPES = [
   { id: "kidsmovies", label: "Kids Movies" }, { id: "kidstv", label: "Kids TV" },
   { id: "collections", label: "Collections" }, { id: "universes", label: "Universes" },
 ];
-// Collections are grouped by which library they belong to.
+// Collections are grouped by which library they belong to: the built-in ones in this order (the
+// two kids libraries as one), then any library the owner added. See collLibs in ArtworkManager.
 const COLL_LIBS = [
   { id: "", label: "All" }, { id: "movies", label: "Movies" }, { id: "kids", label: "Kids" },
   { id: "shows", label: "Shows" }, { id: "anime", label: "Anime" }, { id: "comedy", label: "Comedy" }, { id: "documentaries", label: "Documentaries" },
@@ -2021,12 +2043,17 @@ function ArtworkManager() {
   const { data: libs } = useQuery({ queryKey: ["libraries"], queryFn: () => api.libraries(), staleTime: 60_000 });
   const real = (k: string) => { const l = libs?.libraries.find((x) => x.kind === k); return !libs || (!!l && (l.titles > 0 || l.folders.length > 0)); };
   const isSet = (id: string) => id === "collections" || id === "universes";
+  // the owner's own name for a library, once the list has arrived
+  const named = (id: string, label: string) => libs?.libraries.find((x) => x.kind === id)?.name || label;
   const scopes = [
-    ...ART_SCOPES.filter((s) => !isSet(s.id) && real(s.id)),
+    ...ART_SCOPES.filter((s) => !isSet(s.id) && real(s.id)).map((s) => ({ id: s.id, label: named(s.id, s.label) })),
     ...(libs?.libraries ?? []).filter((l) => !ART_SCOPES.some((s) => s.id === l.kind) && real(l.kind)).map((l) => ({ id: l.kind, label: l.name })),
     ...ART_SCOPES.filter((s) => isSet(s.id)),
   ];
-  const collLibs = COLL_LIBS.filter((l) => !l.id || (l.id === "kids" ? real("kidsmovies") || real("kidstv") : real(l.id)));
+  const collLibs = [
+    ...COLL_LIBS.filter((l) => !l.id || (l.id === "kids" ? real("kidsmovies") || real("kidstv") : real(l.id))).map((l) => ({ id: l.id, label: named(l.id, l.label) })),
+    ...(libs?.libraries ?? []).filter((l) => !ART_SCOPES.some((s) => s.id === l.kind) && real(l.kind)).map((l) => ({ id: l.kind, label: l.name })),
+  ];
   const scope = scopes.some((s) => s.id === scope0) ? scope0 : scopes[0].id;
   const [collLib, setCollLib] = useState("");
   const [q, setQ] = useState("");
@@ -2516,7 +2543,7 @@ export default function Studio() {
             cleanName={cleanName} driveTrouble={driveTrouble}
             go={(sec) => { if (sec === "dashboard-services") document.getElementById("studio-services")?.scrollIntoView({ behavior: "smooth", block: "center" }); else { setActive(sec); window.scrollTo({ top: 0 }); } }}
             slots={{
-              nowPlaying: streams.length ? <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">{streams.map((s) => <StreamCard key={s.id} s={s} />)}</div> : null,
+              nowPlaying: streams.length ? <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">{streams.map((s) => <StreamCard key={s.sessionId || s.id} s={s} />)}</div> : null,
               attention: <div className="[&>*]:!mt-0"><NeedsAttention dl={dlD} storD={storD} reqs={reqD} svc={svcD} go={(sec) => { if (sec === "dashboard-services") document.getElementById("studio-services")?.scrollIntoView({ behavior: "smooth", block: "center" }); else setActive(sec); }} /></div>,
               vitals: <div className="[&>*]:!mt-0"><VitalsPanel /></div>,
               quick: <div className="[&>*]:!mt-0"><QuickActions /></div>,

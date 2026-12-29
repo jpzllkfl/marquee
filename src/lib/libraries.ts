@@ -5,7 +5,7 @@ import { api } from "./api";
 // libraries keep their own pages; one added in Settings opens at /library/<kind>.
 // `empty` is only sent by a server that runs on its own library (no Plex): a built-in library
 // with no folder yet, which the Libraries menu leaves out.
-export type LibraryLink = { kind: string; name: string; type: "movie" | "show"; path: string; custom: boolean; empty?: boolean };
+export type LibraryLink = { kind: string; name: string; type: "movie" | "show"; path: string; custom: boolean; empty?: boolean; videos?: boolean };
 
 export function useLibraries(): LibraryLink[] {
   const q = useQuery({ queryKey: ["library-list"], queryFn: () => api.libraryList(), staleTime: 60_000 });

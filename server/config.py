@@ -53,6 +53,11 @@ DEFAULTS = {
     "apns_key_id": "",
     "apns_key_file": "",
     "scan_interval_min": 30,       # how often the background library sync runs
+    # A server on its own folders (no Plex): look at the library folders every few seconds and
+    # read a library as soon as something in it has changed, without waiting for the timer.
+    "watch_files": True,
+    # Let the owner delete a title's files from its menu. Off until the owner turns it on.
+    "allow_delete": False,
     "collapse_collections": True,  # in a library grid, show ONE collection card instead of its member films
     # Smart (rule-based) collections — virtual, auto-updating rails computed from the
     # library. OFF by default: these never touch your real/curated collections, they
@@ -158,6 +163,8 @@ WRITABLE |= {"markers_prefer", "markers_min_conf", "markers_sweep", "markers_swe
 WRITABLE |= {"subgen", "vision_scan", "show_scan", "library_names", "request_roots"}
 # playback languages, backups, and how the server is reached
 WRITABLE |= {"audio_lang", "sub_lang", "sub_mode", "backup_daily", "backup_keep", "public_url", "port"}
+# stand-alone servers: notice new files without waiting for the timer, and allow deleting files
+WRITABLE |= {"watch_files", "allow_delete"}
 
 SERVICE_KEYS = ("radarr", "radarr4k", "sonarr", "sonarr4k", "sab", "qbit", "jellyseerr")
 WRITABLE |= {k + "_url" for k in SERVICE_KEYS} | {k + "_key" for k in SERVICE_KEYS if k != "qbit"}
@@ -179,7 +186,7 @@ def _coerce(key, val):
             return float(val)
         except Exception:
             return None
-    if key in ("fs_scan", "collapse_collections", "disks_always_awake"):
+    if key in ("fs_scan", "collapse_collections", "disks_always_awake", "watch_files", "allow_delete"):
         return str(val).strip().lower() in ("1", "true", "yes", "on")
     if key == "scan_interval_min":
         try:

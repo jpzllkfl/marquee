@@ -4,6 +4,33 @@ A quick, skimmable history of changes. Newest at the top.
 
 ---
 
+## v1.6.0 — 2026-12-29
+
+### ⚙️ System
+- Home videos: a new kind of library for your own recordings. Every video becomes a title named after its file, with a picture taken from the video; nothing is looked up online
+- A server that reads its own folders notices new and removed files within about a minute, and a changed refresh timer applies at once
+- Delete a film, a show, a season or an episode from its menu once the owner allows it in Settings. You see exactly which files would go before anything is removed
+- Edit a title's name, year, description, genres and age rating by hand
+- Studio can stop a stream Marquee is serving, with a message for the viewer
+- In Docker an NVIDIA card now converts video (the earlier image could not use it), Intel and AMD cards are tried through /dev/dri, and the processor takes over whatever a card cannot do. Settings says in words what is converting video
+- Copies for the phone app can be made on Docker and Linux servers
+- A library you added yourself is no longer lost when Save is pressed in Settings
+- A child's profile can no longer read Studio's answers, or the trailer, theme and previews of a title it may not watch
+- Storage autopilot covers series on a server without Plex, and a backup can be put back on an install without Docker
+- Theme music works on a brand-new install, and Filters says plainly when its extra packages are missing
+
+### 🎨 Artwork
+- Change a season's poster or an episode's picture
+- Adding a fanart.tv key brings title logos in straight away, series included
+
+### 🧭 Discovery
+- Watch-together links use an address other people can open
+- Sound and subtitle language settings now apply to series you have already started
+- Set-up, Libraries and the artwork sheet fit a phone screen properly
+- Apple TV: change theme music, libraries you added, and a clear message for a title a profile may not open
+
+---
+
 ## v1.5.0 — 2026-12-29
 
 ### ⚙️ System

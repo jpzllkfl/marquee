@@ -104,7 +104,7 @@ export function NetworkPanel() {
         </div>
         {d.portFixed ? (
           <div className="text-[12.5px] leading-relaxed" style={muted}>
-            Port: <b style={{ color: "var(--color-fog-100)" }}>{d.port}</b>, set where Marquee is started.{d.docker ? <> To use another port, change the first number on the ports line of docker-compose.yml (for example <span className="font-mono">8080:3200</span>) and start the container again.</> : <> Change MEGAPLEX_PORT there to move it.</>}
+            Port: <b style={{ color: "var(--color-fog-100)" }}>{d.port}</b>, set where Marquee is started.{d.docker ? <> To use another port, change the first number where the port is published (the ports line of docker-compose.yml, or <span className="font-mono">-p</span> in your docker run command; for example <span className="font-mono">8080:3200</span>) and start the container again.</> : <> Change MEGAPLEX_PORT there to move it.</>}
           </div>
         ) : null}
         {!d.portFixed && d.savedPort !== d.port ? <Note tone="good">Port {d.savedPort} is saved and starts on the next restart. Running on {d.port} now.</Note> : null}
@@ -167,7 +167,7 @@ export function MaintenancePanel() {
   return (
     <div className="flex flex-col gap-4">
       {msg ? <Note tone={msg.tone}>{msg.text}</Note> : null}
-      {restarting ? <Note tone="good">Putting the backup back. Marquee is restarting and this page reloads when it is ready. If it has not come back after a minute, start the container again.</Note> : null}
+      {restarting ? <Note tone="good">Putting the backup back. Marquee is restarting and this page reloads when it is ready. If it has not come back after a minute, start {d.docker === false ? "Marquee" : "the container"} again.</Note> : null}
       {!restarting && d.restored ? <Note tone={d.restored.error ? "bad" : "good"}>{d.restored.error ? `The backup could not be put back completely (${d.restored.files} files were). Try another backup.` : `Marquee is back to how it was in the backup you chose (${d.restored.files} files). How it was just before is kept as the newest backup.`}</Note> : null}
       <Card title="Backups" desc="One file holding Marquee's own data: the library index, watch history, requests, profiles, members, artwork choices and settings. Your films and shows are not part of it.">
         <div className="flex flex-wrap items-center gap-3">
@@ -250,7 +250,7 @@ export function MaintenancePanel() {
         </div>
         {showLog ? (
           log.isLoading ? <div className="skeleton h-[260px] rounded-xl" />
-            : !log.data?.ok ? <div className="text-[13px]" style={{ color: AMBER }}>{log.data?.error || "The log could not be read."}{d.canRestore ? "" : " Logs are written when Marquee is started by its watchdog or as a service."}</div>
+            : !log.data?.ok ? <div className="text-[13px]" style={{ color: AMBER }}>{log.data?.error || "The log could not be read."}{(d.docker ?? d.canRestore) ? "" : " Logs are written when Marquee is started by its watchdog or as a service."}</div>
               : <pre ref={box} className="max-h-[380px] overflow-auto whitespace-pre-wrap break-all rounded-xl p-3.5 font-mono text-[11.5px] leading-relaxed" style={{ background: "var(--color-ink-900)", border: "1px solid rgba(255,255,255,0.07)", color: "var(--color-fog-300)" }}>{log.data.lines.join("\n") || "The log is empty."}</pre>
         ) : null}
       </Card>
@@ -350,7 +350,7 @@ export function SignOutEverywhere() {
     setMsg(r.ok ? { tone: "good", text: "Done. Every other device and member has to sign in again. This device stays signed in." } : { tone: "bad", text: r.error || "That did not work." });
   };
   return (
-    <Card title="Sign out everywhere" desc="Ends every session on every other phone, TV, browser and app, including members. This device stays signed in. Use it after changing the PIN or losing a device. Everyone else signs back in with their PIN.">
+    <Card title="Sign out everywhere" desc="Ends every session on every other phone, TV, browser and app, including members. This device stays signed in. Use it after changing the PIN or losing a device. Everyone else signs back in with their PIN. Invite links sent earlier stop working, so send a new one from Sharing to anyone who needs it.">
       <div className="flex flex-wrap items-center gap-2.5">
         {arm ? (
           <>

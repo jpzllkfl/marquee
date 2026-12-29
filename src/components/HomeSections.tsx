@@ -49,9 +49,9 @@ export function rowLink(row: Row): string | undefined {
 
 /* Resolve a title's logo art through /img (fanart/TMDB), falling back to big text
    so a card never looks like a bare, untitled photo. */
-export function LogoTitle({ rk, title, imgClass, textClass, style }: { rk: string; title: string; imgClass: string; textClass: string; style?: React.CSSProperties }) {
+export function LogoTitle({ rk, title, imgClass, textClass, style, plain }: { rk: string; title: string; imgClass: string; textClass: string; style?: React.CSSProperties; plain?: boolean }) {
   const [ok, setOk] = useState(true);
-  if (ok) return <Img src={`/img?rk=${rk}&t=logo&w=640`} alt={title} loading="lazy" decoding="async" onError={() => setOk(false)} className={imgClass} style={style} />;
+  if (ok && !plain) return <Img src={`/img?rk=${rk}&t=logo&w=640`} alt={title} loading="lazy" decoding="async" onError={() => setOk(false)} className={imgClass} style={style} />;
   return <div className={textClass}>{title}</div>;
 }
 

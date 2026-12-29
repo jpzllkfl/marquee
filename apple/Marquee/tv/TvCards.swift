@@ -402,15 +402,22 @@ struct Rail: View {
 // a single More menu, and everything about the profile lives behind the avatar.
 enum TvRoute: Hashable { case home, library(String), universes, live, discover, mylist, search, stats }
 
-struct TvLib: Identifiable { let id: String; let name: String }
+struct TvLib: Identifiable {
+    let id: String; let name: String
+    /// The usual eight: what is listed until the server's own list arrives, and when it cannot be had.
+    static let usual: [TvLib] = [
+        .init(id: "movies", name: "Movies"), .init(id: "shows", name: "Shows"),
+        .init(id: "comedy", name: "Comedy"), .init(id: "documentaries", name: "Documentaries"),
+        .init(id: "anime", name: "Anime"), .init(id: "kids", name: "Kids"),
+        .init(id: "kidstv", name: "Kids TV"), .init(id: "sports", name: "Sports"),
+    ]
+}
 /// The libraries on offer. Starts as the usual eight; replaced by the server's own list (the
-/// names its owner chose, plus any library they added) as soon as someone is signed in.
-var TV_LIBS: [TvLib] = [
-    .init(id: "movies", name: "Movies"), .init(id: "shows", name: "Shows"),
-    .init(id: "comedy", name: "Comedy"), .init(id: "documentaries", name: "Documentaries"),
-    .init(id: "anime", name: "Anime"), .init(id: "kids", name: "Kids"),
-    .init(id: "kidstv", name: "Kids TV"), .init(id: "sports", name: "Sports"),
-]
+/// names its owner chose, then any library they added) as soon as someone is signed in.
+var TV_LIBS: [TvLib] = TvLib.usual
+/// Usual libraries the owner has given no folder. Only a server that runs on its own folders
+/// names any; they are left out of the top bar and the Libraries menu (see TvStore.loadLibraries).
+var TV_LIBS_EMPTY: Set<String> = []
 
 struct TvTab: Identifiable {
     let id: String
@@ -425,6 +432,7 @@ struct TvNavBar: View {
     @FocusState private var focus: String?
 
     private func allowed(_ kind: String) -> Bool {
+        if TV_LIBS_EMPTY.contains(kind) { return false }       // nothing has been put in it yet
         let a = store.me?.allowedKinds ?? []
         return a.isEmpty || a.contains(kind)
     }
@@ -434,7 +442,7 @@ struct TvNavBar: View {
         if store.isKid {
             // a kids profile lives in Kids: that library is its home
             t.append(TvTab(id: "kids", title: "Kids", route: .library("kids")))
-            t.append(TvTab(id: "kidstv", title: "Kids TV", route: .library("kidstv")))
+            if !TV_LIBS_EMPTY.contains("kidstv") { t.append(TvTab(id: "kidstv", title: "Kids TV", route: .library("kidstv"))) }
             t.append(TvTab(id: "universes", title: "Universes", route: .universes))
         } else {
             t.append(TvTab(id: "home", title: "Home", route: .home))

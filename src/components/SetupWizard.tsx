@@ -184,7 +184,7 @@ export default function SetupWizard() {
           {STEPS.map((s, i) => (
             <div key={s.id} className="flex items-center gap-2">
               <span className="grid h-6 w-6 place-items-center rounded-full text-[11px] font-bold" style={i <= idx ? { background: "var(--ai,linear-gradient(135deg,#8b6cff,#d16bff))", color: "#fff" } : { background: "rgba(255,255,255,0.08)", color: "var(--color-fog-500)" }}>{i + 1}</span>
-              <span className="text-[12.5px] font-semibold" style={{ color: i === idx ? "#fff" : "var(--color-fog-600,#6a6a80)" }}>{s.label}</span>
+              <span className={"text-[12.5px] font-semibold" + (i === idx ? "" : " hidden sm:inline")} style={{ color: i === idx ? "#fff" : "var(--color-fog-600,#6a6a80)" }}>{s.label}</span>
               {i < STEPS.length - 1 ? <span className="mx-1.5 h-px w-4" style={{ background: "rgba(255,255,255,0.12)" }} /> : null}
             </div>
           ))}
@@ -325,9 +325,9 @@ export default function SetupWizard() {
                 );
                 return (
                   <div className="flex flex-col gap-4">
-                    <Row label={mode === "fs" ? "Matching titles to TMDB" : "Indexing titles & metadata"} done={catDone} active={!catDone} detail={catDone ? `${imp?.catalog?.movies || 0} movies · ${imp?.catalog?.shows || 0} shows` : (mode === "fs" ? "Scanning your folders…" : "Reading your Plex library…")} />
+                    <Row label={mode === "fs" ? "Matching titles to TMDB" : "Indexing titles & metadata"} done={catDone} active={!catDone && !empty} detail={catDone ? `${imp?.catalog?.movies || 0} movies · ${imp?.catalog?.shows || 0} shows` : empty ? "Finished: nothing found" : (mode === "fs" ? "Scanning your folders…" : "Reading your Plex library…")} />
                     <div>
-                      <Row label="Importing artwork" done={artDone} active={catDone && !artDone} detail={catDone ? (artDone ? "All posters & backdrops stored locally" : `${artPct}% — posters & backdrops`) : "Waiting for the index…"} />
+                      <Row label="Importing artwork" done={artDone} active={catDone && !artDone} detail={catDone ? (artDone ? "All posters & backdrops stored locally" : `${artPct}% — posters & backdrops`) : empty ? "Nothing to fetch yet" : "Waiting for the index…"} />
                       {catDone && !artDone ? (
                         <div className="mt-2.5 ml-9 h-1.5 overflow-hidden rounded-full" style={{ background: "rgba(255,255,255,0.1)" }}>
                           <div className="h-full rounded-full transition-all" style={{ width: `${Math.max(4, artPct)}%`, background: "linear-gradient(90deg,#8b6cff,#d16bff)" }} />

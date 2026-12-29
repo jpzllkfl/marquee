@@ -2,19 +2,25 @@ import { createContext, useContext, useState, useCallback, useRef, useEffect, us
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import ArtEditor from "./ArtEditor";
 import ThemeEditor from "./ThemeEditor";
 import FixMatch from "./FixMatch";
+import EditDetails from "./EditDetails";
 import ContentReport from "./ContentReport";
+import DeleteSheet from "./DeleteSheet";
 import { api } from "../lib/api";
 import Img from "./Img";
 import { useWant, useWantRefresh, WANT_LABEL } from "../lib/want";
 
 // A menu can target a plain title, a collection, or a universe. The extra optional
 // fields (kind/progress) only matter for titles; collections/universes ignore them.
+// "episode" and "season" are the parts of a show Marquee indexed itself: an episode by its own
+// id, a season as "fs-s:<show id>:<season>". Their menus are short (see below); `sub` is the
+// line under the name, `to` where Play goes.
 export type MenuTarget = {
-  type: "item" | "collection" | "universe";
+  type: "item" | "collection" | "universe" | "episode" | "season";
+  sub?: string;
   id: string;
   title: string;
   poster?: string | null;
@@ -78,17 +84,31 @@ export function ItemMenuProvider({ children }: { children: ReactNode }) {
   const [artTarget, setArtTarget] = useState<MenuTarget | null>(null);
   const [themeTarget, setThemeTarget] = useState<MenuTarget | null>(null);
   const [fixTarget, setFixTarget] = useState<MenuTarget | null>(null);
+  const [editTarget, setEditTarget] = useState<MenuTarget | null>(null);
   const [reportTarget, setReportTarget] = useState<MenuTarget | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<MenuTarget | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [view, setView] = useState<"main" | "list" | "collection">("main");
   const [lists, setLists] = useState<{ id: string; name: string; count: number }[]>([]);
   const [colls, setColls] = useState<{ id: string; title: string }[]>([]);
   const nav = useNavigate();
+  const loc = useLocation();
   const qc = useQueryClient();
   // Artwork and theme music are the owner's to change (and a member's with full access): nobody
   // else is shown the two rows. The server refuses them as well.
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: api.me, staleTime: 300_000 });
   const owner = !!me?.studio;
+  // Details are typed in here only where Marquee keeps the library itself (with Plex, Plex owns
+  // them), and only for a film, a series or a home video, never one episode.
+  const canEdit = (x?: MenuTarget) => owner && !!me?.ownLibrary && !!x && x.id.startsWith("fs-") && !x.id.startsWith("fs-ep-");
+  // Deleting files: only where the owner allowed it, and never offered to a child or a guest.
+  const canDelete = !!me?.canDelete;
+  const deleted = (msg: string, gone: boolean) => {
+    const id = deleteTarget?.id;
+    flash(msg);
+    if (gone && id && loc.pathname.endsWith(`/title/${id}`)) nav(loc.pathname.startsWith("/tv") ? "/tv" : "/", { replace: true });
+    qc.invalidateQueries();
+  };
   // A long-press opens the menu while the finger is still down. Some touch browsers then send a
   // tap when the finger lifts, and it lands on the backdrop and closed the menu at once. So a
   // menu opened mid-touch ignores backdrop taps until just after that finger has lifted.
@@ -112,11 +132,12 @@ export function ItemMenuProvider({ children }: { children: ReactNode }) {
   const t = menu?.t;
   const isItem = t?.type === "item";
   const isShow = t?.kind === "show";
+  const homeVideo = !!t?.id.startsWith("fs-v-");   // matched to nothing: there is no match to fix
   const missing = !!t?.missing;
   const want = useWant(t?.tmdb, t?.kind, isItem && missing);
   const refreshWant = useWantRefresh();
   async function refresh() { if (!t) return; setMenu(null); flash("Refreshing metadata…"); const r = await api.itemRefresh(t.id).catch(() => ({ ok: false })); flash(r.ok ? "Metadata refresh queued" : "Refresh failed"); }
-  async function watched(w: boolean) { if (!t) return; setMenu(null); const r = await api.itemWatched(t.id, w).catch(() => ({ ok: false })); flash(r.ok ? (w ? "Marked watched" : "Marked unwatched") : "Failed"); qc.invalidateQueries({ queryKey: ["home"] }); }
+  async function watched(w: boolean) { if (!t) return; setMenu(null); const r = await api.itemWatched(t.id, w).catch(() => ({ ok: false })); flash(r.ok ? (w ? "Marked watched" : "Marked unwatched") : "Failed"); qc.invalidateQueries({ queryKey: ["home"] }); if (t.type === "episode") qc.invalidateQueries({ queryKey: ["seasons"] }); }
   async function removeContinue() { if (!t) return; setMenu(null); const r = await api.clearProgress(t.id).catch(() => ({ ok: false })); flash(r.ok ? "Removed from Continue Watching" : "Failed"); qc.invalidateQueries({ queryKey: ["home"] }); }
   async function openLists() { setView("list"); api.lists().then((d) => setLists(d.lists)).catch(() => setLists([])); }
   async function openColls() { setView("collection"); api.collections().then((d) => setColls((d.items || []).map((c) => ({ id: c.id, title: c.title })))).catch(() => setColls([])); }
@@ -127,7 +148,7 @@ export function ItemMenuProvider({ children }: { children: ReactNode }) {
   async function request() { if (!t) return; setMenu(null); flash("Requesting…"); const r = await api.studioRequest(t.tmdb || 0, isShow ? "tv" : "movie", false, isShow ? "all" : undefined).catch(() => ({ ok: false })); flash(r.ok ? "Requested ✓" : "Request failed"); if (r.ok) refreshWant(); }
   async function toWatchlist() { if (!t) return; setMenu(null); const r = await api.watchlistSet(t.id, true).catch(() => ({ in: false })); flash(r.in ? "Added to Watchlist" : "Updated Watchlist"); }
   async function notInterested() { if (!t) return; setMenu(null); const r = await api.hiddenSet(t.id, true).catch(() => ({ hidden: false })); flash(r.hidden ? "Hidden from Home" : "Updated"); qc.invalidateQueries({ queryKey: ["home"] }); }
-  async function scanFilters() { if (!t) return; setMenu(null); flash("Scanning for filters…"); const r = await api.filterPrepare(t.id).catch(() => ({ ok: false, subs: false, vision: false })); const bits = [r.subs && "subtitles", r.vision && "scenes"].filter(Boolean).join(" + "); flash(r.ok ? (bits ? `Scanning ${bits}…` : "Already prepared ✓") : "Failed"); }
+  async function scanFilters() { if (!t) return; setMenu(null); flash("Scanning for filters…"); const r: Awaited<ReturnType<typeof api.filterPrepare>> = await api.filterPrepare(t.id).catch(() => ({ ok: false, subs: false, vision: false })); const bits = [r.subs && "subtitles", r.vision && "scenes"].filter(Boolean).join(" + "); flash(r.ok ? (bits ? `Scanning ${bits}…` : r.read ? "Its subtitles were read ✓" : r.need ? "No subtitles in this file. See Settings, Filters." : "Already prepared ✓") : "Failed"); }
 
   // clamp menu into the viewport (top clears the notch on the installed PWA)
   const safeTop = 8;
@@ -143,7 +164,8 @@ export function ItemMenuProvider({ children }: { children: ReactNode }) {
     </button>
   );
 
-  const sub = t ? (t.type === "collection" ? `Collection${t.count ? ` · ${t.count} titles` : ""}` : t.type === "universe" ? "Universe" : `${isShow ? "Series" : "Movie"}${t.year ? ` · ${t.year}` : ""}`) : "";
+  const isPart = t?.type === "episode" || t?.type === "season";
+  const sub = t ? (isPart ? (t.sub || "") : t.type === "collection" ? `Collection${t.count ? ` · ${t.count} titles` : ""}` : t.type === "universe" ? "Universe" : `${isShow ? "Series" : t.id.startsWith("fs-v-") ? "Video" : "Movie"}${t.year ? ` · ${t.year}` : ""}`) : "";
 
   return (
     <Ctx.Provider value={{ open, art: setArtTarget, music: setThemeTarget }}>
@@ -186,7 +208,16 @@ export function ItemMenuProvider({ children }: { children: ReactNode }) {
               </div>
             ) : (
             <div className="pt-1">
-              {missing ? (
+              {isPart ? (
+                <>
+                  {t!.type === "episode" ? <>
+                    <Row icon={<Icon d={<path d="M8 5v14l11-7z" fill="currentColor" stroke="none" />} />} label={t!.progress ? "Resume" : "Play"} onClick={() => { const id = t!.id; setMenu(null); nav(`/watch/${id}`); }} />
+                    <Row icon={<Icon d={<><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" strokeLinecap="round" strokeLinejoin="round" /></>} />} label="Mark watched" onClick={() => watched(true)} />
+                    <Row icon={<Icon d={<><circle cx="12" cy="12" r="9" /><path d="M8 12h8" strokeLinecap="round" /></>} />} label="Mark unwatched" onClick={() => watched(false)} />
+                  </> : null}
+                  {owner ? <Row icon={<Icon d={<><rect x="3" y="3" width="18" height="18" rx="2.5" /><circle cx="8.5" cy="9" r="1.6" /><path d="m4 17 5-5 4 4 3-3 4 4" strokeLinecap="round" strokeLinejoin="round" /></>} />} label={t!.type === "season" ? "Change poster" : "Change picture"} onClick={() => { setArtTarget(t!); setMenu(null); }} /> : null}
+                </>
+              ) : missing ? (
                 <>
                   {want ? (
                     <div className="flex items-center gap-3 px-3 py-2.5 text-[14px] font-semibold" style={{ color: want === "pend" ? "#f2c14e" : "#38d39f" }}>
@@ -201,10 +232,11 @@ export function ItemMenuProvider({ children }: { children: ReactNode }) {
                   <Row icon={<Icon d={<path d="M8 5v14l11-7z" fill="currentColor" stroke="none" />} />} label={t!.progress ? "Resume" : "Play"} onClick={() => { const id = t!.id; setMenu(null); nav(isShow ? `/title/${id}` : `/watch/${id}`); }} />
                   <Row icon={<Icon d={<><circle cx="12" cy="12" r="9" /><path d="M12 8v.5M11 12h1v4h1" strokeLinecap="round" strokeLinejoin="round" /></>} />} label="Go to details" onClick={() => { const id = t!.id; setMenu(null); nav(`/title/${id}`); }} />
                   {owner ? <Row icon={<Icon d={<><rect x="3" y="3" width="18" height="18" rx="2.5" /><circle cx="8.5" cy="9" r="1.6" /><path d="m4 17 5-5 4 4 3-3 4 4" strokeLinecap="round" strokeLinejoin="round" /></>} />} label="Change artwork" onClick={() => { setArtTarget(t!); setMenu(null); }} /> : null}
-                  {owner ? <Row icon={<Icon d={<><path d="M9 18V5l11-2v13" strokeLinecap="round" strokeLinejoin="round" /><circle cx="6" cy="18" r="3" /><circle cx="17" cy="16" r="3" /></>} />} label="Change theme music" onClick={() => { setThemeTarget(t!); setMenu(null); }} /> : null}
+                  {owner && !homeVideo ? <Row icon={<Icon d={<><path d="M9 18V5l11-2v13" strokeLinecap="round" strokeLinejoin="round" /><circle cx="6" cy="18" r="3" /><circle cx="17" cy="16" r="3" /></>} />} label="Change theme music" onClick={() => { setThemeTarget(t!); setMenu(null); }} /> : null}
+                  {canEdit(t) ? <Row icon={<Icon d={<><path d="M12 20h9" strokeLinecap="round" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" strokeLinecap="round" strokeLinejoin="round" /></>} />} label="Edit details" onClick={() => { setEditTarget(t!); setMenu(null); }} /> : null}
                   <Row icon={<Icon d={<path d="M6 4h12a1 1 0 0 1 1 1v15l-7-4-7 4V5a1 1 0 0 1 1-1Z" strokeLinecap="round" strokeLinejoin="round" />} />} label="Add to Watchlist" onClick={toWatchlist} />
                   <Row icon={<Icon d={<path d="M12 5v14M5 12h14" strokeLinecap="round" />} />} label="Add to list" onClick={openLists} />
-                  <Row icon={<Icon d={<path d="M4 7h16M6 7v13a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7M9 4h6" strokeLinecap="round" strokeLinejoin="round" />} />} label="Add to collection" onClick={openColls} />
+                  {homeVideo ? null : <Row icon={<Icon d={<path d="M4 7h16M6 7v13a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7M9 4h6" strokeLinecap="round" strokeLinejoin="round" />} />} label="Add to collection" onClick={openColls} />}
                   <Row icon={<Icon d={<><path d="M4 6h16M4 12h10M4 18h7" strokeLinecap="round" /></>} />} label="Create a row from this" onClick={createRow} />
                   <Row icon={<Icon d={<><circle cx="12" cy="12" r="9" /><path d="M8 8l8 8M16 8l-8 8" strokeLinecap="round" /></>} />} label="Not interested" onClick={notInterested} />
                   <div className="my-1 border-t border-white/[0.06]" />
@@ -214,7 +246,13 @@ export function ItemMenuProvider({ children }: { children: ReactNode }) {
                   <Row icon={<Icon d={<path d="M12 3 4 6v6c0 5 3.5 7.5 8 9 4.5-1.5 8-4 8-9V6l-8-3z" strokeLinejoin="round" />} />} label="Scan for filters" onClick={scanFilters} />
                   <Row icon={<Icon d={<><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" strokeLinecap="round" /></>} />} label="Content report" onClick={() => { setReportTarget(t!); setMenu(null); }} />
                   <Row icon={<Icon d={<path d="M20 11A8.1 8.1 0 0 0 4.5 9M4 5v4h4M4 13a8.1 8.1 0 0 0 15.5 2M20 19v-4h-4" strokeLinecap="round" strokeLinejoin="round" />} />} label="Refresh metadata" onClick={refresh} />
-                  <Row icon={<Icon d={<><circle cx="12" cy="12" r="7.5" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" strokeLinecap="round" /><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" /></>} />} label="Fix match…" onClick={() => { setFixTarget(t!); setMenu(null); }} />
+                  {homeVideo ? null : <Row icon={<Icon d={<><circle cx="12" cy="12" r="7.5" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" strokeLinecap="round" /><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" /></>} />} label="Fix match…" onClick={() => { setFixTarget(t!); setMenu(null); }} />}
+                  {canDelete && t!.id.startsWith("fs-") ? (
+                    <>
+                      <div className="my-1 border-t border-white/[0.06]" />
+                      <Row danger icon={<Icon d={<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" strokeLinecap="round" strokeLinejoin="round" />} />} label="Delete…" onClick={() => { setDeleteTarget(t!); setMenu(null); }} />
+                    </>
+                  ) : null}
                 </>
               ) : (
                 <>
@@ -229,10 +267,14 @@ export function ItemMenuProvider({ children }: { children: ReactNode }) {
         </div>,
         document.body,
       )}
-      {artTarget && <ArtEditor target={{ type: artTarget.type, id: artTarget.id, title: artTarget.title, poster: artTarget.poster ?? null, year: artTarget.year ?? null, count: artTarget.count }} initialKind={artTarget.artKind} onClose={() => setArtTarget(null)} />}
-      {themeTarget && <ThemeEditor target={{ type: themeTarget.type, id: themeTarget.id, title: themeTarget.title, poster: themeTarget.poster ?? null, year: themeTarget.year ?? null, count: themeTarget.count }} onClose={() => setThemeTarget(null)} />}
+      {artTarget && <ArtEditor target={artTarget.type === "episode" || artTarget.type === "season"
+        ? { type: "item", part: artTarget.type, sub: artTarget.sub, id: artTarget.id, title: artTarget.title, poster: artTarget.poster ?? null, year: null }
+        : { type: artTarget.type, id: artTarget.id, title: artTarget.title, poster: artTarget.poster ?? null, year: artTarget.year ?? null, count: artTarget.count }} initialKind={artTarget.artKind} onClose={() => setArtTarget(null)} />}
+      {themeTarget && themeTarget.type !== "episode" && themeTarget.type !== "season" && <ThemeEditor target={{ type: themeTarget.type, id: themeTarget.id, title: themeTarget.title, poster: themeTarget.poster ?? null, year: themeTarget.year ?? null, count: themeTarget.count }} onClose={() => setThemeTarget(null)} />}
       {fixTarget && <FixMatch target={{ id: fixTarget.id, title: fixTarget.title, year: fixTarget.year ?? null, poster: fixTarget.poster ?? null }} onClose={() => setFixTarget(null)} onResult={flash} />}
+      {editTarget && <EditDetails id={editTarget.id} title={editTarget.title} onClose={() => setEditTarget(null)} onSaved={flash} />}
       {reportTarget && <ContentReport id={reportTarget.id} title={reportTarget.title} onClose={() => setReportTarget(null)} />}
+      {deleteTarget && <DeleteSheet target={{ id: deleteTarget.id, title: deleteTarget.title, kind: deleteTarget.kind }} onClose={() => setDeleteTarget(null)} onDone={deleted} />}
       {toast && createPortal(
         <div className="pointer-events-none fixed inset-x-0 bottom-24 z-[160] flex justify-center sm:bottom-8">
           <div className="rounded-full px-4 py-2 text-[13px] font-bold text-white shadow-lg" style={{ background: ACCENT }}>{toast}</div>

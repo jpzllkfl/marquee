@@ -25,9 +25,16 @@ ARG WITH_AI=0
 
 # ffmpeg powers the seek-anywhere HLS transcoder; curl is for the healthcheck; nodejs lets
 # yt-dlp read YouTube pages (trailers and theme music).
+# Graphics-card video conversion: Debian's ffmpeg already has the NVIDIA, Quick Sync and VA-API
+# encoders built in. NVIDIA's own files come from the host (NVIDIA Container Toolkit). For an
+# Intel or AMD card passed in as /dev/dri the image carries the VA-API drivers (about 30 MB):
+# mesa-va-drivers (AMD), and on Intel/AMD-processor builds only, the two Intel drivers and the
+# Quick Sync runtime. vainfo is there so "docker exec marquee vainfo" can show what a card offers.
 # libgl1/libglib are only needed by the AI vision model (OpenCV); harmless otherwise.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ffmpeg curl nodejs $( [ "$WITH_AI" = "1" ] && echo "libgl1 libglib2.0-0" ) \
+      ffmpeg curl nodejs mesa-va-drivers vainfo \
+      $( [ "$(dpkg --print-architecture)" = "amd64" ] && echo "intel-media-va-driver i965-va-driver libmfx-gen1.2" ) \
+      $( [ "$WITH_AI" = "1" ] && echo "libgl1 libglib2.0-0" ) \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -39,8 +46,11 @@ COPY server/ /app/server/
 COPY --from=web /web/dist /app/dist
 RUN chmod +x /app/server/docker-entrypoint.sh
 
+# NVIDIA_DRIVER_CAPABILITIES: without "video" the NVIDIA Container Toolkit leaves the encoder
+# out of the container and the card cannot be used. It does nothing on a machine without one.
 ENV MEGAPLEX_DATA=/data \
     MEGAPLEX_PORT=3200 \
+    NVIDIA_DRIVER_CAPABILITIES=compute,video,utility \
     PYTHONUNBUFFERED=1 \
     HF_HOME=/data/.cache/huggingface \
     XDG_CACHE_HOME=/data/.cache

@@ -134,13 +134,13 @@ export default function TvLibrary({ home = false }: { home?: boolean }) {
 
       {/* hero content — plain div + CSS fade (no framer-motion in the per-keypress path) */}
       <div key={"txt" + (hero?.id || "0")} className="tv-fade absolute left-16 top-[14%] z-20 flex max-w-[44%] flex-col">
-          {hero && logoOk ? (
+          {hero && logoOk && !(String(hero.id).startsWith("fs-v-") && !hero.logo) ? (
             <Img loading="lazy" decoding="async" src={`/img?rk=${hero.id}&t=logo`} alt={hero.title} onError={() => setLogoOk(false)} className="max-h-[150px] max-w-[560px] object-contain object-left" style={{ filter: "drop-shadow(0 12px 44px rgba(0,0,0,0.92))" }} />
           ) : (
             <h1 className="font-display text-[64px] font-bold leading-[0.98] tracking-[-0.02em]" style={{ textShadow: "0 6px 44px rgba(0,0,0,0.95)", textWrap: "balance" as const }}>{hero?.title}</h1>
           )}
           <div className="mt-5 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[17px] font-semibold" style={{ color: "rgba(255,255,255,0.82)" }}>
-            <span className="rounded-md px-2.5 py-1 text-[12px] font-bold uppercase tracking-[0.18em]" style={{ background: "var(--glass-panel)", boxShadow: "inset 0 0 0 1px var(--glass-line), inset 0 1px 0 rgba(255,255,255,0.16)" }}>{hero?.kind === "show" ? "Series" : "Film"}</span>
+            <span className="rounded-md px-2.5 py-1 text-[12px] font-bold uppercase tracking-[0.18em]" style={{ background: "var(--glass-panel)", boxShadow: "inset 0 0 0 1px var(--glass-line), inset 0 1px 0 rgba(255,255,255,0.16)" }}>{hero?.kind === "show" ? "Series" : String(hero?.id).startsWith("fs-v-") ? "Video" : "Film"}</span>
             {hero?.rating ? <><span className="opacity-25">·</span><span className="flex items-center gap-1.5" style={{ color: "var(--color-gold)" }}><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="m12 2 3.09 6.26L22 9.27l-5 4.87L18.18 21 12 17.27 5.82 21 7 14.14l-5-4.87 6.91-1.01z" /></svg>{hero.rating.toFixed(1)}</span></> : null}
             {hero?.year ? <><span className="opacity-25">·</span><span>{hero.year}</span></> : null}
             {hero?.duration ? <><span className="opacity-25">·</span><span>{runtime(hero.duration)}</span></> : null}

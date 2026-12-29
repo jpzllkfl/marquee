@@ -3,7 +3,7 @@ import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Hls from "hls.js";
 import { api, fmtTime } from "../lib/api";
-import type { PlayInfo, NextEpisode, FilterCut } from "../lib/api";
+import type { PlayInfo, NextEpisode, FilterCut, StreamStopped } from "../lib/api";
 import ScreenTimeGate, { useScreenTime } from "../components/ScreenTimeGate";
 import { useParty } from "../lib/party";
 import PartyPanel, { PartyIcon } from "../components/PartyPanel";
@@ -85,6 +85,23 @@ export default function Watch() {
   const [prep, setPrep] = useState(false);
   const [buffering, setBuffering] = useState(false);
   const [err, setErr] = useState(false);
+  // The owner pressed Stop on this stream in Studio: the server sends no more of it and says
+  // so on the next progress report. The player lets go of the video and shows why.
+  const [ownerStop, setOwnerStop] = useState<{ reason: string } | null>(null);
+  const stopAsked = useRef(0);
+  useEffect(() => { setOwnerStop(null); }, [id]);
+  const stoppedByOwner = useCallback((r: StreamStopped | null | void) => {
+    if (!r || !r.stopped) return;
+    const v = videoRef.current;
+    if (hlsRef.current) { hlsRef.current.destroy(); hlsRef.current = null; }
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (v as any)?.webkitExitFullscreen?.();
+      if (document.pictureInPictureElement) void document.exitPictureInPicture();
+    } catch { /* not in either */ }
+    if (v) { v.pause(); v.removeAttribute("src"); v.load(); }
+    setOwnerStop({ reason: (r.reason || "").trim() });
+  }, []);
   const [playing, setPlaying] = useState(false);
   const [t, setT] = useState(0);
   const [dur, setDur] = useState(0);
@@ -100,6 +117,8 @@ export default function Watch() {
   const [audio, setAudio] = useState(0);
   const autoSubRef = useRef<string | null>(null);     // the title whose starting subtitles were already chosen
   const autoAudioRef = useRef<string | null>(null);   // the title whose starting sound track was already chosen
+  const pickedRef = useRef<{ audio?: boolean; sub?: boolean }>({});   // what was switched by hand in this title (only that is remembered for the series)
+  useEffect(() => { pickedRef.current = {}; }, [id]);
   const [sub, setSub] = useState(-1);           // native (text) subtitle track, -1 = off
   const [burnSub, setBurnSub] = useState<number | null>(null); // bitmap sub burned into video
   const [extSubs, setExtSubs] = useState<{ label: string; url: string }[]>([]); // user-loaded .srt/.vtt
@@ -227,6 +246,12 @@ export default function Watch() {
         video.play().catch(() => {});
       });
       hls.on(Hls.Events.ERROR, (_e, data) => {
+        // a piece was refused: ask at once whether the owner stopped the stream, so the reason
+        // shows now and not at the next progress report
+        if (data.response?.code === 403 && id && Date.now() - stopAsked.current > 3000) {
+          stopAsked.current = Date.now();
+          void api.stoppedCheck(id).then(stoppedByOwner);
+        }
         if (!data.fatal) return;
         if (useMaster && !noOrig.current && String(data.frag?.url ?? data.url ?? "").includes("qsrc_")) {
           noOrig.current = true;                 // the original would not play here: re-encoded instead
@@ -234,9 +259,10 @@ export default function Watch() {
           return;
         }
         setErr(true);
+        if (id) void api.stoppedCheck(id).then(stoppedByOwner);   // refused because the owner stopped it?
       });
     } else setErr(true);
-  }, [it, id, quality, audio, burnSub, night]);
+  }, [it, id, quality, audio, burnSub, night, stoppedByOwner]);
 
   // Playback starts once per title, when the title is known and the server has said where it
   // was left and which tracks it has. (It used to start at once from the beginning, then jump
@@ -411,8 +437,10 @@ export default function Watch() {
     // push progress to the backend -> Plex, so resume + Continue Watching sync across devices
     const report = (state: "playing" | "paused" | "stopped") => {
       if (isLive) return; // live tune-ins never scrobble or set a resume point
-      if (id && v.currentTime > 3) api.progress(id, v.currentTime, v.duration || 0, state);
+      if (id && v.currentTime > 3) void api.progress(id, v.currentTime, v.duration || 0, state).then(stoppedByOwner);
     };
+    // a stream the browser plays by itself (the file as it is, or Apple's own player) failing
+    const onVidErr = () => { if (id && v.currentSrc) void api.stoppedCheck(id).then(stoppedByOwner); };
     const onTime = () => {
       setT(v.currentTime);
       if (v.buffered.length) setBuffered(v.buffered.end(v.buffered.length - 1));
@@ -458,6 +486,7 @@ export default function Watch() {
     v.addEventListener("playing", () => { setBuffering(false); setReady(true); });
     v.addEventListener("canplay", () => setReady(true));
     v.addEventListener("ended", onEnded);
+    v.addEventListener("error", onVidErr);
     v.addEventListener("enterpictureinpicture", () => setPip(true));
     v.addEventListener("leavepictureinpicture", () => setPip(false));
     window.addEventListener("pagehide", onPause);
@@ -465,9 +494,10 @@ export default function Watch() {
     return () => {
       v.removeEventListener("timeupdate", onTime); v.removeEventListener("durationchange", onDur);
       v.removeEventListener("play", onPlay); v.removeEventListener("pause", onPause); v.removeEventListener("ended", onEnded);
+      v.removeEventListener("error", onVidErr);
       window.removeEventListener("pagehide", onPause); document.removeEventListener("visibilitychange", onHide);
     };
-  }, [id, nextEp, nav, isLive, liveCh]);
+  }, [id, nextEp, nav, isLive, liveCh, stoppedByOwner]);
 
   useEffect(() => { const v = videoRef.current; if (v) { v.volume = vol; localStorage.setItem(LS.vol, String(vol)); } }, [vol]);
   useEffect(() => { const v = videoRef.current; if (v) { v.muted = muted; localStorage.setItem(LS.muted, muted ? "1" : "0"); } }, [muted]);
@@ -714,11 +744,16 @@ export default function Watch() {
     if (want) chooseSub(want);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, info]);
+  // Only a switch made by hand is kept. (Storing the automatic start as well made every series
+  // that had been watched once ignore a later change of Settings, Playback, Languages.)
   useEffect(() => {
-    if (info?.show && autoAudioRef.current === id) {
-      const lang = (info.audio.find((a) => a.index === audio)?.lang || "").toLowerCase();
-      try { localStorage.setItem(LS.track(info.show), JSON.stringify({ audio, lang, sub })); } catch { /* ignore */ }
-    }
+    const by = pickedRef.current;
+    if (!info?.show || autoAudioRef.current !== id || (!by.audio && !by.sub)) return;
+    let was: { audio?: number; lang?: string; sub?: number } = {};
+    try { was = JSON.parse(localStorage.getItem(LS.track(info.show)) || "{}") || {}; } catch { /* ignore */ }
+    if (by.audio) { was.audio = audio; was.lang = (info.audio.find((a) => a.index === audio)?.lang || "").toLowerCase(); }
+    if (by.sub) was.sub = sub;
+    try { localStorage.setItem(LS.track(info.show), JSON.stringify(was)); } catch { /* ignore */ }
   }, [audio, sub, info?.show]);
 
   // subtitle sync: shift the showing track's cue times by a delta (seconds)
@@ -758,7 +793,7 @@ export default function Watch() {
         case "f": toggleFs(); break;
         case "p": togglePip(); break;
         case "i": setStats((s) => !s); break;
-        case "c": setSub((s) => (info?.subs.length ? (s === -1 ? 0 : -1) : -1)); break;
+        case "c": pickedRef.current.sub = true; setSub((s) => (info?.subs.length ? (s === -1 ? 0 : -1) : -1)); break;
         case ">": case ".": setRate((r) => SPEEDS[Math.min(SPEEDS.length - 1, SPEEDS.indexOf(r) + 1)] ?? r); break;
         case "<": case ",": setRate((r) => SPEEDS[Math.max(0, SPEEDS.indexOf(r) - 1)] ?? r); break;
         case "?": setMenu((m) => (m === "help" ? null : "help")); break;
@@ -1156,13 +1191,13 @@ export default function Watch() {
         </div>
       ) : null}
 
-      {menu === "audio" && info ? <div className={panel} onClick={(e) => e.stopPropagation()}>{backHdr("Audio")}{info.audio.map((a) => rowBtn(audio === a.index, () => setAudio(a.index), a.label, a.lang?.toUpperCase()))}</div> : null}
+      {menu === "audio" && info ? <div className={panel} onClick={(e) => e.stopPropagation()}>{backHdr("Audio")}{info.audio.map((a) => rowBtn(audio === a.index, () => { pickedRef.current.audio = true; setAudio(a.index); }, a.label, a.lang?.toUpperCase()))}</div> : null}
 
       {menu === "subs" && info ? (
         <div className={panel} onClick={(e) => e.stopPropagation()}>
           {backHdr("Subtitles")}
-          {rowBtn(sub === -1 && burnSub === null, () => chooseSub(null), "Off")}
-          {info.subs.map((s) => rowBtn(sub === s.index || burnSub === s.index, () => chooseSub(s), s.label, s.bitmap ? "IMG" : s.lang?.toUpperCase()))}
+          {rowBtn(sub === -1 && burnSub === null, () => { pickedRef.current.sub = true; chooseSub(null); }, "Off")}
+          {info.subs.map((s) => rowBtn(sub === s.index || burnSub === s.index, () => { pickedRef.current.sub = true; chooseSub(s); }, s.label, s.bitmap ? "IMG" : s.lang?.toUpperCase()))}
           {extSubs.map((s, k) => rowBtn(sub === embSubCount + k, () => chooseExtSub(k), s.label, "FILE"))}
           <div className="my-1 border-t border-white/[0.08]" />
           <button onClick={() => subFileRef.current?.click()} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[14px] font-semibold transition hover:bg-white/10">
@@ -1305,7 +1340,21 @@ export default function Watch() {
         </div>
       ) : null}
 
-      {err ? (
+      {ownerStop ? (
+        <div className="absolute inset-0 z-40 grid place-items-center overflow-hidden px-8 text-center" style={{ background: "#0b0b12" }} onClick={(e) => e.stopPropagation()}>
+          {it?.art || it?.poster ? <Img src={(it.art || it.poster)!} alt="" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-2xl" /> : null}
+          <div className="absolute inset-0" style={{ background: "rgba(8,8,14,0.72)" }} />
+          <div className="relative max-w-md">
+            <h2 className="font-display text-[24px] font-extrabold text-white sm:text-[28px]">The owner stopped this stream</h2>
+            {ownerStop.reason ? <p className="mt-3 text-[15.5px] leading-snug text-white/85">{ownerStop.reason}</p> : null}
+            <div className="mt-7 flex justify-center">
+              <button autoFocus onClick={() => nav(-1)} className="rounded-xl bg-white px-8 py-3 text-[14.5px] font-bold text-black">Back</button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {err && !ownerStop ? (
         <div className="absolute inset-0 grid place-items-center bg-black/80 px-8 text-center">
           <div className="max-w-md">
             <h2 className="text-xl font-bold text-white">Couldn’t play this title</h2>

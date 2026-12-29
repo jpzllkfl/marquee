@@ -23,6 +23,13 @@ background thread does the scan, throttled, and saves the result under config.DA
 Sizes, resolutions and audio languages come from Plex's own index (one cheap list call
 per library); the folder walk is only for what Plex cannot see: zero-byte files, samples,
 download leftovers, empty folders, and copies sitting outside every library.
+
+On a server that runs without Plex the films AND the series come from Marquee's own catalog
+(the items and episodes it indexed from the folders) and who watched what comes from its own
+play log. The rules are the same ones. Two things are stricter there, never looser: a series
+is left out altogether when any episode the catalog lists was not found on disk in this scan
+(a drive that dropped off can make a folder look empty), and the audio language of a copy is
+not known, so duplicates always say "check language" and the owner picks.
 """
 import hashlib, json, os, re, shutil, sqlite3, stat, threading, time
 
@@ -116,6 +123,13 @@ def _drive(path):
 
 
 def _drive_root(path):
+    if os.name != "nt":
+        # No drive letters here: the "drive" is the disk the file is mounted from, so the holding
+        # folder sits on the same disk and a move into it is a rename, not a copy across disks.
+        p = os.path.realpath(path)
+        while p != os.sep and not os.path.ismount(p):
+            p = os.path.dirname(p)
+        return p if p.endswith(os.sep) else p + os.sep
     return _drive(path) + os.sep
 
 
@@ -292,6 +306,35 @@ def _catalog_rows():
     return rows, colls
 
 
+def _catalog_episodes():
+    """{show rk: [episode row]} from Marquee's own catalog (the episodes it indexed itself)."""
+    out = {}
+    p = _catalog_db()
+    if not p or not os.path.isfile(p):
+        return out
+    try:
+        c = _ro(p)
+        for r in c.execute("SELECT id, show_rk, season, episode, title, duration, file, size, added_at FROM episodes"):
+            if r["file"] and r["show_rk"]:
+                out.setdefault(str(r["show_rk"]), []).append(dict(r))
+        c.close()
+    except Exception:
+        pass
+    return out
+
+
+def _own_libs():
+    """The libraries of a server that runs without Plex, as app.py describes them:
+    [{"kind": "movie"|"show", "name", "kids", "sections": [id], "folders": [path]}].
+    Empty on a Plex-backed server, where Plex's own list is used."""
+    if config.get("plex_token") or not _D.get("own_libs"):
+        return []
+    try:
+        return [l for l in _D["own_libs"]() if isinstance(l, dict)]
+    except Exception:
+        return []
+
+
 def _guid(el, scheme):
     for g in el.findall("Guid"):
         gid = g.get("id") or ""
@@ -354,8 +397,7 @@ def _read_plex(cat, note):
     if not plex:
         return titles, rk2key, roots
     if not config.get("plex_token"):                 # no Plex on this server: nothing was asked, nothing failed
-        note("Only films were looked at. Series are not covered yet on a server that runs without Plex.")
-        return titles, rk2key, roots
+        return titles, rk2key, roots                 # (films and series come from Marquee's own catalog)
     try:
         sections = [d for d in plex("/library/sections").findall("Directory")]
     except Exception as e:
@@ -423,25 +465,63 @@ def _read_plex(cat, note):
     return titles, rk2key, roots
 
 
-def _add_catalog_only(titles, rk2key, cat, have_plex):
+def _add_catalog_only(titles, rk2key, cat, have_plex, libs=()):
     """Titles Marquee indexed itself (fs-…), and — when Plex is down — every film the
-    catalog knows a file for."""
+    catalog knows a file for. `libs` (a server without Plex only) says which library a film
+    is in, so a kids' library gets the longer wait."""
+    lib_of = {str(s): l for l in libs for s in l.get("sections") or []}
     for rk, r in cat.items():
         if r.get("kind") != "movie" or not r.get("file") or rk in rk2key:
             continue
         if have_plex and not rk.startswith("fs-"):
             continue
+        lib = lib_of.get(str(r.get("section"))) or {}
+        own = bool(libs)
         key = f"m:{r['tmdb']}" if r.get("tmdb") else f"m:rk{rk}"
         t = {"key": key, "kind": "movie", "title": r.get("title") or "", "year": r.get("year"), "rks": [rk],
-             "kids": False, "rating": r.get("rating"), "added": r.get("added_at"), "addedMax": r.get("added_at"),
-             "views": 0, "lastViewed": 0, "inprog": False, "eps": {}, "dur": _int(r.get("duration")), "section": "",
+             "kids": bool(lib.get("kids")), "rating": r.get("rating"), "added": r.get("added_at"), "addedMax": r.get("added_at"),
+             "views": 0, "lastViewed": 0, "inprog": False, "eps": {}, "dur": _int(r.get("duration")),
+             "section": lib.get("name") or "",
              "copies": [{"files": [{"path": r["file"], "size": 0, "part": None}], "size": 0,
                          "res": (r.get("resolution") or "").lower(), "codec": r.get("video_codec") or "",
-                         "bitrate": 0, "dur": _int(r.get("duration")), "rk": rk, "section": "",
-                         "inPlex": False, "langs": None}]}
+                         "bitrate": 0, "dur": _int(r.get("duration")), "rk": rk, "section": lib.get("name") or "",
+                         "inPlex": False, "langs": None, **({"own": True} if own else {})}]}
         rk2key[rk] = key
         if key in titles:
             _merge(titles[key], t)
+        else:
+            titles[key] = t
+
+
+def _add_own_series(titles, rk2key, cat, eps_by_show, libs):
+    """A server without Plex: every series Marquee indexed itself, with each episode's file,
+    in the same shape the Plex listing gives. Nothing is read from disk here."""
+    lib_of = {str(s): l for l in libs for s in l.get("sections") or []}
+    for rk, r in cat.items():
+        rows = eps_by_show.get(rk)
+        if r.get("kind") != "show" or not rows or rk in rk2key:
+            continue
+        lib = lib_of.get(str(r.get("section"))) or {}
+        key = f"s:{r['tmdb']}" if r.get("tmdb") else f"s:rk{rk}"
+        added = [_int(e.get("added_at")) for e in rows if _int(e.get("added_at"))]
+        t = {"key": key, "kind": "show", "title": r.get("title") or "", "year": r.get("year"), "rks": [rk],
+             "kids": bool(lib.get("kids")), "rating": r.get("rating"),
+             "added": r.get("added_at") or (min(added) if added else None),
+             "addedMax": max(added + [_int(r.get("added_at"))]) or None,
+             "views": 0, "lastViewed": 0, "inprog": False, "copies": [], "eps": {}, "dur": 0,
+             "section": lib.get("name") or "", "own": True}
+        for e in rows:
+            ek = f"{_int(e.get('season'))}x{_int(e.get('episode'))}"
+            ep = t["eps"].setdefault(ek, {"rks": [], "copies": [], "title": e.get("title") or ""})
+            ep["rks"].append(str(e["id"]))
+            ep["copies"].append({"files": [{"path": e["file"], "size": 0, "part": None}], "size": 0, "res": "",
+                                 "codec": "", "bitrate": 0, "dur": _int(e.get("duration")), "rk": str(e["id"]),
+                                 "section": lib.get("name") or "", "inPlex": False, "langs": None, "own": True})
+            rk2key[str(e["id"])] = key
+        rk2key[rk] = key
+        if key in titles:
+            _merge(titles[key], t)
+            titles[key]["own"] = True
         else:
             titles[key] = t
 
@@ -708,6 +788,8 @@ def _pick(copies, free):
         return None, "check by hand — these may be one file seen through two paths"
     if _uneven(copies):
         return None, "check by hand — the copies are different lengths, so one may be incomplete or a different cut"
+    if all(c.get("own") for c in copies):
+        return None, "check language — the audio language of these copies is not known"
     if any(not c.get("inPlex") for c in copies):
         return None, "check language — one copy is outside every library, so its audio language is not known"
     if "unknown" in states:
@@ -739,7 +821,7 @@ def _copy_label(c, audio=False):
     bits = [x for x in (_res_label(c.get("res")), (c.get("codec") or "").upper(), f"{br / 1000:.1f} Mbps" if br else "") if x]
     if audio:
         bits.append("audio: " + ", ".join(sorted(set(langs))) if st != "unknown" else "audio language unknown")
-    if not c.get("inPlex"):
+    if not c.get("inPlex") and not c.get("own"):
         bits.append("not in any library")
     if audio and c.get("dur"):
         m = int(c["dur"] / 60000)
@@ -783,7 +865,13 @@ def _build():
     _progress("Reading the library index", 0, 0)
     titles, rk2key, plex_roots = _read_plex(cat, note)
     have_plex = bool(titles)
-    _add_catalog_only(titles, rk2key, cat, have_plex)
+    libs = _own_libs()                                # a server without Plex: its own libraries
+    _add_catalog_only(titles, rk2key, cat, have_plex, libs)
+    if libs:
+        _add_own_series(titles, rk2key, cat, _catalog_episodes(), libs)
+        plex_roots = [{"path": p, "kind": l.get("kind") or "movie", "section": l.get("name") or "",
+                       "kids": bool(l.get("kids")), "library": True}
+                      for l in libs for p in l.get("folders") or [] if p]
     plays = _read_plays(rk2key, titles)
     protected = _protected(titles, rk2key, colls)
 
@@ -823,6 +911,17 @@ def _build():
                 state = None
         c["onDisk"] = state
         c["size"] = sum(f["size"] for f in c["files"])
+    # A series from Marquee's own catalog with an episode that was not found on disk just now
+    # is left out of the title lists: a drive that dropped off can make a folder look empty,
+    # and "everything that is here was watched" must never be judged from half a series.
+    partial = 0
+    for t in titles.values():
+        if t.get("own") and t["kind"] == "show" and any(c.get("onDisk") is not True for e in t["eps"].values() for c in e["copies"]):
+            t["partial"] = True
+            partial += 1
+    if partial:
+        note(f"{partial} series {'has' if partial == 1 else 'have'} episodes that were not found on disk in this scan, "
+             "so nothing is suggested for " + ("it" if partial == 1 else "them") + ". Check that every drive is connected, then scan again.")
 
     # ---- copies no library knows about, matched by name
     m_index, s_index = {}, {}
@@ -947,7 +1046,8 @@ def _build():
                 "duplicates", "dup:" + t["key"], t, save, files,
                 ("Keep one, move the other: " + why) if keep is not None else _cap(why),
                 [f"{len(cs)} copies on disk, {_nice(sum(c['size'] for c in cs))} in total.",
-                 "One copy was matched by its folder name, not by Plex." if any(c.get("byName") for c in cs) else "",
+                 ("One copy was matched by its folder name; it is not in the library." if any(c.get("own") for c in cs)
+                  else "One copy was matched by its folder name, not by Plex.") if any(c.get("byName") for c in cs) else "",
                  "The copies are exactly the same size, to the byte, so they are very likely the same file."
                  if len({c["size"] for c in cs}) == 1 else ""],
                 sub=f"{len(cs)} copies", confidence="high" if keep is not None else "check", maybe=int(maybe)))
@@ -1011,7 +1111,7 @@ def _build():
     for key, t in titles.items():
         files = live_files(t)
         size = sum(f["size"] for f in files)
-        if not files or size <= 0:
+        if not files or size <= 0 or t.get("partial"):
             continue
         b = plays["by"].get(key) or {"last": 0, "n": 0, "fin": {}, "mid": False}
         owned = owned_since(t, files)

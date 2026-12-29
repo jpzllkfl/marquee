@@ -65,9 +65,9 @@ export default function TvTitle() {
 
       <div className="tv-fade absolute left-16 top-[20%] z-20 max-w-[54%]">
         <div className="mb-4 flex items-center gap-4 text-[15px] font-bold uppercase tracking-[0.42em]" style={{ color: accent }}>
-          <span className="h-px w-14" style={{ background: accent, boxShadow: `0 0 14px ${accent}` }} />{it.kind === "show" ? "Series" : "Feature"}
+          <span className="h-px w-14" style={{ background: accent, boxShadow: `0 0 14px ${accent}` }} />{it.kind === "show" ? "Series" : it.homeVideo ? "Video" : "Feature"}
         </div>
-        {logoOk ? (
+        {logoOk && !(it.homeVideo && !it.logo) ? (
           <Img loading="lazy" decoding="async" src={`/img?rk=${it.id}&t=logo`} alt={it.title} onError={() => setLogoOk(false)} className="max-h-[184px] max-w-[660px] object-contain object-left" style={{ filter: "drop-shadow(0 10px 40px rgba(0,0,0,0.9))" }} />
         ) : (
           <h1 className="font-display text-[80px] font-bold leading-[0.97] tracking-[-0.02em]" style={{ textShadow: "0 6px 44px rgba(0,0,0,0.95)", textWrap: "balance" as const }}>{it.title}</h1>

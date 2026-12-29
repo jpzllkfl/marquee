@@ -18,6 +18,7 @@ const muted = { color: "var(--color-fog-500)" } as const;
 const I = {
   film: <path d="M4 5h16v14H4zM8 5v14M16 5v14M4 9.5h4M4 14.5h4M16 9.5h4M16 14.5h4" />,
   tv: <><rect x="3" y="5" width="18" height="12" rx="2" /><path d="M8 21h8M12 17v4" /></>,
+  cam: <><rect x="2.5" y="6" width="13" height="12" rx="2.5" /><path d="m15.5 10.5 6-3.5v10l-6-3.5" /></>,
   folder: <path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4.6l2 2.2h8.4A1.5 1.5 0 0 1 21 9.7v8.8A1.5 1.5 0 0 1 19.5 20h-15A1.5 1.5 0 0 1 3 18.5z" />,
   drive: <><rect x="3" y="13" width="18" height="7" rx="2" /><path d="M5.5 13 7.4 5.6A2 2 0 0 1 9.3 4h5.4a2 2 0 0 1 1.9 1.6L18.5 13M7 16.5h.01M10.5 16.5h.01" /></>,
   net: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.6 2.6 2.6 15.4 0 18M12 3c-2.6 2.6-2.6 15.4 0 18" /></>,
@@ -47,7 +48,10 @@ function ago(at?: number): string {
   if (s < 86400) return `${Math.round(s / 3600)} h ago`;
   return `${Math.round(s / 86400)} days ago`;
 }
-const noun = (t: "movie" | "show", n: number) => (t === "movie" ? (n === 1 ? "film" : "films") : n === 1 ? "show" : "shows");
+const noun = (t: "movie" | "show" | "video", n: number) => (t === "video" ? (n === 1 ? "video" : "videos") : t === "movie" ? (n === 1 ? "film" : "films") : n === 1 ? "show" : "shows");
+// what a library holds, in one word; its icon
+const holds = (l: { type: "movie" | "show"; videos?: boolean }): "movie" | "show" | "video" => (l.videos ? "video" : l.type);
+const libIcon = (l: { type: "movie" | "show"; videos?: boolean }) => (l.videos ? I.cam : l.type === "movie" ? I.film : I.tv);
 function driveTitle(d: FsDrive): string {
   if (d.letter) return d.name ? `${d.name} (${d.letter}:)` : `Drive ${d.letter}:`;
   return d.host ? `${d.name} on ${d.host}` : d.name || d.path;
@@ -96,7 +100,7 @@ export function LibrariesPanel({ onBrowse }: { onBrowse?: (path: string) => void
   const [confirm, setConfirm] = useState<string | null>(null);   // "kind|path" awaiting a second tap
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [newName, setNewName] = useState("");
-  const [newType, setNewType] = useState<"movie" | "show">("movie");
+  const [newType, setNewType] = useState<"movie" | "show" | "video">("movie");
   const [renaming, setRenaming] = useState<{ kind: string; name: string } | null>(null);
   const [dropLib, setDropLib] = useState<string | null>(null);
   const [showUnm, setShowUnm] = useState<Record<string, boolean>>({});
@@ -148,7 +152,7 @@ export function LibrariesPanel({ onBrowse }: { onBrowse?: (path: string) => void
           <div className="min-w-0 flex-1 basis-[260px]">
             <h2 className="font-display text-[17px] font-bold tracking-tight">Your libraries</h2>
             <p className="mt-1 text-[13px] leading-relaxed" style={muted}>
-              {total.toLocaleString()} titles in {data.libraries.filter((l) => l.folders.length).length} libraries.
+              {total.toLocaleString()} {total === 1 ? "title" : "titles"} in {data.libraries.filter((l) => l.folders.length).length} {data.libraries.filter((l) => l.folders.length).length === 1 ? "library" : "libraries"}.
               {offline ? <span style={{ color: AMBER }}> {offline} {offline === 1 ? "folder is" : "folders are"} not reachable right now.</span> : null}
               {" "}A library is a set of folders; Marquee reads them and keeps its own index.
             </p>
@@ -173,10 +177,11 @@ export function LibrariesPanel({ onBrowse }: { onBrowse?: (path: string) => void
         <div className="mt-5 flex flex-wrap items-center gap-2 border-t pt-4" style={{ borderColor: "rgba(255,255,255,0.07)" }}>
           <label htmlFor="newlib-name" className="w-full text-[11.5px] font-bold uppercase tracking-[0.12em] sm:w-auto sm:pr-1" style={muted}>New library</label>
           <input id="newlib-name" className="h-10 min-w-0 flex-1 basis-[180px] rounded-xl px-3.5 text-[14px] font-medium outline-none" style={{ background: "var(--glass-field)", border: "1px solid rgba(255,255,255,0.09)", color: "var(--color-fog-100)" }}
-            value={newName} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && newName.trim().length > 1) createLib(); }} placeholder="Name, for example Home Videos" maxLength={40} />
-          <select id="newlib-type" aria-label="What it holds" className="h-10 rounded-xl px-3 text-[13.5px] font-bold outline-none" style={quiet} value={newType} onChange={(e) => setNewType(e.target.value as "movie" | "show")}>
+            value={newName} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && newName.trim().length > 1) createLib(); }} placeholder="Name, e.g. Home Videos" maxLength={40} />
+          <select id="newlib-type" aria-label="What it holds" className="h-10 rounded-xl px-3 text-[13.5px] font-bold outline-none" style={quiet} value={newType} onChange={(e) => setNewType(e.target.value as "movie" | "show" | "video")}>
             <option value="movie">Films</option>
             <option value="show">Series</option>
+            {data.ownLibrary ? <option value="video">Home videos</option> : null}
           </select>
           <button className={btn} style={quiet} disabled={newName.trim().length < 2} onClick={createLib}><Ic d={I.plus} size={16} sw={2.4} />Create</button>
         </div>
@@ -185,6 +190,7 @@ export function LibrariesPanel({ onBrowse }: { onBrowse?: (path: string) => void
       {data.libraries.map((lib) => {
         const busy = scan?.running && (scan.kind === lib.kind || !scan.kind);
         const unm = lib.unmatched || [];
+        const toMatch = unm.filter((u) => !u.reason).length, leftOut = unm.length - toMatch;
         const sl = scanLine(lib.lastScan, !!lib.unmatched, lib.titles);
         const many = lib.folders.length > 4;
         const shown = many && !open[lib.kind] ? lib.folders.slice(0, 3) : lib.folders;
@@ -193,7 +199,7 @@ export function LibrariesPanel({ onBrowse }: { onBrowse?: (path: string) => void
           <section key={lib.kind} className="rounded-2xl p-5 sm:p-6" style={card}>
             <div className="flex flex-wrap items-center gap-3">
               <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[13px]" style={{ background: "rgba(139,108,255,0.16)", color: "var(--color-brand-soft)", border: "1px solid rgba(139,108,255,0.28)" }}>
-                <Ic d={lib.type === "movie" ? I.film : I.tv} size={20} />
+                <Ic d={libIcon(lib)} size={20} />
               </span>
               <div className="min-w-0 flex-1 basis-[180px]">
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
@@ -213,7 +219,7 @@ export function LibrariesPanel({ onBrowse }: { onBrowse?: (path: string) => void
                   {lib.plex ? <span className="rounded-full px-2 py-[3px] text-[10.5px] font-bold uppercase tracking-wide" style={{ background: "rgba(242,184,75,0.13)", color: AMBER }}>From Plex{lib.plex !== lib.name ? `: ${lib.plex}` : ""}</span> : null}
                 </div>
                 <div className="mt-0.5 text-[12.5px]" style={muted}>
-                  {lib.folders.length ? <>{lib.titles.toLocaleString()} {noun(lib.type, lib.titles)} · {lib.folders.length} {lib.folders.length === 1 ? "folder" : "folders"}{down ? <span style={{ color: AMBER }}> · {down} offline</span> : null}</> : "No folders yet"}
+                  {lib.folders.length ? <>{lib.titles.toLocaleString()} {noun(holds(lib), lib.titles)} · {lib.folders.length} {lib.folders.length === 1 ? "folder" : "folders"}{down ? <span style={{ color: AMBER }}> · {down} offline</span> : null}</> : "No folders yet"}
                 </div>
               </div>
               <div className="flex shrink-0 gap-2">
@@ -238,7 +244,7 @@ export function LibrariesPanel({ onBrowse }: { onBrowse?: (path: string) => void
                       <button className="min-w-0 flex-1 basis-[150px] break-all text-left font-mono text-[12.5px] font-medium hover:underline" style={{ color: "var(--color-fog-100)" }}
                         onClick={() => onBrowse?.(f.path)} disabled={!onBrowse} title="Open in Drives & folders">{f.path}</button>
                       <span className="shrink-0 text-[12px] font-semibold tabular-nums" style={{ color: f.online ? "var(--color-fog-500)" : AMBER }}>
-                        {!f.online ? "Offline" : f.titles != null ? `${f.titles.toLocaleString()} ${noun("movie", f.titles)}` : ""}
+                        {!f.online ? "Offline" : f.titles != null ? `${f.titles.toLocaleString()} ${noun(lib.videos ? "video" : "movie", f.titles)}` : ""}
                       </span>
                       {f.source === "marquee" ? (
                         confirm === key ? (
@@ -265,7 +271,7 @@ export function LibrariesPanel({ onBrowse }: { onBrowse?: (path: string) => void
               </ul>
             ) : (
               <button onClick={() => setAdding(lib)} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl py-5 text-[13.5px] font-semibold transition hover:bg-white/5" style={{ border: "1.5px dashed rgba(255,255,255,0.14)", color: "var(--color-fog-300)" }}>
-                <Ic d={I.folder} />Choose where your {lib.name.toLowerCase()} live
+                <Ic d={I.folder} />Choose a folder for {lib.name}
               </button>
             )}
             {lib.folders.length && sl.text ? <div className="mt-3 text-[12px]" style={{ color: sl.color || "var(--color-fog-500)" }}>{sl.text}</div> : null}
@@ -273,19 +279,21 @@ export function LibrariesPanel({ onBrowse }: { onBrowse?: (path: string) => void
               <div className="mt-3">
                 <button className="inline-flex h-9 items-center gap-2 rounded-lg px-3 text-[12.5px] font-bold transition hover:bg-white/5" style={{ color: AMBER, border: "1px solid rgba(242,184,75,0.3)" }}
                   aria-expanded={!!showUnm[lib.kind]} onClick={() => setShowUnm((o) => ({ ...o, [lib.kind]: !o[lib.kind] }))}>
-                  {unm.length} {unm.length === 1 ? "folder" : "folders"} not recognised
+                  {[toMatch ? `${toMatch} ${toMatch === 1 ? "folder" : "folders"} not recognised` : "", leftOut ? `${leftOut} ${leftOut === 1 ? "file" : "files"} left out` : ""].filter(Boolean).join(" · ")}
                   <span className={"transition " + (showUnm[lib.kind] ? "rotate-90" : "")}><Ic d={I.chev} size={13} sw={2.4} /></span>
                 </button>
                 {showUnm[lib.kind] ? (
                   <>
-                    <p className="mt-2.5 text-[12.5px] leading-relaxed" style={muted}>
+                    {toMatch ? <p className="mt-2.5 text-[12.5px] leading-relaxed" style={muted}>
                       Marquee could not tell which {lib.type === "movie" ? "film" : "show"} these are from their names, so they are not in the library yet. Say which one each is, or rename the folder to {lib.type === "movie" ? "Title (Year)" : "the show's name"} and scan again.
-                    </p>
+                    </p> : null}
                     <ul className="mt-2.5 flex flex-col overflow-hidden rounded-xl" style={{ border: "1px solid rgba(255,255,255,0.07)" }}>
                       {unm.map((u, i) => (
                         <li key={u.id} className="flex min-h-[46px] flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2" style={{ background: i % 2 ? "rgba(255,255,255,0.015)" : "rgba(255,255,255,0.035)" }}>
                           <span className="min-w-0 flex-1 basis-[180px] break-words text-[13px] font-semibold" style={{ color: "var(--color-fog-100)" }}>{u.name}</span>
-                          <button className="h-8 rounded-lg px-3 text-[12.5px] font-bold" style={quiet} onClick={() => setFixing(u)}>Match</button>
+                          {u.reason
+                            ? <span className="shrink-0 text-[12.5px]" style={muted}>{u.reason}</span>
+                            : <button className="h-8 rounded-lg px-3 text-[12.5px] font-bold" style={quiet} onClick={() => setFixing(u)}>Match</button>}
                         </li>
                       ))}
                     </ul>
@@ -303,7 +311,7 @@ export function LibrariesPanel({ onBrowse }: { onBrowse?: (path: string) => void
       ) : null}
       {adding ? (
         <FolderPicker title={`Add a folder to ${adding.name}`} confirmLabel={`Add to ${adding.name}`}
-          hint={adding.type === "movie" ? "Pick the folder that holds your film folders, for example Movies." : "Pick the folder that holds one folder per show, for example TV Shows."}
+          hint={adding.videos ? "Pick the folder that holds your videos. Every video in it becomes a title, and each folder inside it a group." : adding.type === "movie" ? "Pick the folder that holds your film folders, for example Movies." : "Pick the folder that holds one folder per show, for example TV Shows."}
           onClose={() => setAdding(null)}
           onPick={async (path) => {
             const r = await api.libraryFolderAdd(adding.kind, path).catch(() => ({ ok: false, error: "The server did not answer." }));
@@ -375,9 +383,9 @@ function LibMenu({ libs, onPick, label = "Add to a library" }: { libs: ManagedLi
           style={{ background: "rgba(22,20,36,0.97)", border: "1px solid rgba(255,255,255,0.12)", animationDuration: "0.16s" }}>
           {libs.map((l) => (
             <button key={l.kind} role="menuitem" onClick={() => { setOpen(false); onPick(l); }} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[13.5px] font-semibold transition hover:bg-white/10" style={{ color: "var(--color-fog-100)" }}>
-              <span style={{ color: "var(--color-brand-soft)" }}><Ic d={l.type === "movie" ? I.film : I.tv} size={16} /></span>
+              <span style={{ color: "var(--color-brand-soft)" }}><Ic d={libIcon(l)} size={16} /></span>
               <span className="flex-1">{l.name}</span>
-              <span className="text-[11px]" style={muted}>{l.type === "movie" ? "Films" : "Shows"}</span>
+              <span className="text-[11px]" style={muted}>{l.videos ? "Videos" : l.type === "movie" ? "Films" : "Shows"}</span>
             </button>
           ))}
         </div>
@@ -640,7 +648,7 @@ export function FolderPicker({ title, hint, confirmLabel, onPick, onClose }: {
         <div className="mt-4">
           <label className="mb-1.5 block text-[12px] font-semibold uppercase tracking-wide" style={muted} htmlFor="lm-path">Folder</label>
           <input id="lm-path" value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") go(); }}
-            placeholder="Pick above, or type a path such as \\\\server\\share\\Movies" spellCheck={false} autoCapitalize="off" autoCorrect="off"
+            placeholder={drives.data?.sep === "/" ? "Pick above, or type a path such as /media/Movies" : "Pick above, or type a path such as \\\\server\\share\\Movies"} spellCheck={false} autoCapitalize="off" autoCorrect="off"
             className="h-11 w-full rounded-xl px-3.5 font-mono text-[13px] outline-none transition focus:border-white/25"
             style={{ background: "var(--glass-field)", border: "1px solid rgba(255,255,255,0.09)", color: "var(--color-fog-100)" }} />
           {err ? <div className="mt-3"><Notice tone="bad">{err}</Notice></div> : null}

@@ -30,6 +30,7 @@ struct TvDetailScreen: View {
     @State private var info: PlayInfo?
     @State private var similar: [Item] = []
     @State private var loaded = false
+    @State private var blocked = false          // the server refused: this profile may not open the title
     @State private var listed: Bool?
     @State private var favorite: Bool?
     @State private var watched: Bool?
@@ -78,12 +79,18 @@ struct TvDetailScreen: View {
                     }
                 }
             } else {
+                // a title this profile may not open (an old Continue Watching card, a Top Shelf
+                // link from before a limit was set), or a server that did not answer
                 VStack(spacing: 18) {
-                    Text("Couldn't open this title").font(MX.display(44, .bold)).foregroundStyle(MX.fog)
-                    Text("Check that the Marquee server is running, then go back and try again.")
-                        .font(MX.body(24, .medium)).foregroundStyle(MX.fog500)
+                    Text(blocked ? "This title isn't available on this profile" : "Couldn't open this title")
+                        .font(MX.display(44, .bold)).foregroundStyle(MX.fog)
+                    if !blocked {
+                        Text("Check that the Marquee server is running, then go back and try again.")
+                            .font(MX.body(24, .medium)).foregroundStyle(MX.fog500)
+                    }
                 }
                 .frame(maxHeight: .infinity)
+                MXBackChip()
             }
         }
         .ignoresSafeArea()
@@ -100,7 +107,7 @@ struct TvDetailScreen: View {
             }
         }
         .modifier(ThemeMusic(kind: "item", id: id,
-                             here: nav.path.last == .detail(id), quiet: (asking || trailer.player != nil) && loud))
+                             here: nav.path.last == .detail(id) && !blocked, quiet: (asking || trailer.player != nil) && loud))
         .onPlayPauseCommand {
             if trailer.player != nil { loud.toggle(); trailer.setSound(loud) }      // a trailer can be muted; the music has no mute
         }
@@ -606,7 +613,9 @@ struct TvDetailScreen: View {
 
     // ── Data ────────────────────────────────────────────────────────────────
     private func load() async {
-        let it = await store.item(id)
+        let answer = await store.itemAnswer(id)
+        let it = answer.item
+        blocked = answer.blocked
         item = it
         if let it, it.isShow, owned(it) {
             seasons = await store.seasons(id)

@@ -24,6 +24,18 @@ export function reachNote(a: LinkAddress | undefined): { tone: "warn" | "bad"; t
   };
 }
 
+/** The same, for the link to a watch-together room (the room code works either way). */
+export function roomReachNote(a: LinkAddress | undefined): { tone: "warn" | "bad"; text: string } | null {
+  if (!a || a.reach === "anywhere") return null;
+  if (a.reach === "home") {
+    return { tone: "warn", text: "This link only works on your home network. For people elsewhere, add an outside address in Settings › Network." };
+  }
+  return {
+    tone: "bad",
+    text: "There is no link to share yet. You opened Marquee at an address that only works on this computer. Open it by its home-network address, or add an outside address in Settings › Network. The room code still works.",
+  };
+}
+
 /** The libraries a person can be limited to: the ones that hold something, by the owner's names. */
 export function useShareableLibraries(selected: string[] = []): { kind: string; label: string }[] {
   const q = useQuery({ queryKey: ["libraries"], queryFn: () => api.libraries(), staleTime: 60_000 });

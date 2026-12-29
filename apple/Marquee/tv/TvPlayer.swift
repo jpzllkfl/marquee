@@ -181,8 +181,10 @@ struct TvPlayerScreen: View {
             }
             VStack(spacing: 22) {
                 if engine.failed {
-                    Text("This title couldn't start").font(MX.display(40, .bold)).foregroundStyle(MX.fog)
-                    Text("Press Back, then try again in a moment.").font(MX.body(24, .medium)).foregroundStyle(MX.fog500)
+                    Text(engine.blocked ? "This title isn't available on this profile" : "This title couldn't start")
+                        .font(MX.display(40, .bold)).foregroundStyle(MX.fog)
+                    Text(engine.blocked ? "Press Back to return." : "Press Back, then try again in a moment.")
+                        .font(MX.body(24, .medium)).foregroundStyle(MX.fog500)
                 } else {
                     ProgressView().tint(.white).scaleEffect(1.6)
                     if !engine.title.isEmpty {
@@ -577,6 +579,7 @@ final class PlayerEngine: ObservableObject {
     @Published var player: AVPlayer?
     @Published var ready = false
     @Published var failed = false
+    @Published var blocked = false             // it failed because this profile may not play the title
     @Published var ended = false
     @Published var paused = false
     @Published var time: Double = 0
@@ -634,14 +637,19 @@ final class PlayerEngine: ObservableObject {
 
     private func load(_ rawId: String, startAt: Double? = nil) async {
         guard let store else { return }
-        ready = false; failed = false; ended = false
+        ready = false; failed = false; blocked = false; ended = false
         cue = nil; cues = []; subIdx = nil; burnSub = nil; next = nil; sprite = nil
         extrasTask?.cancel()
 
         var id = rawId
-        async let details = store.item(rawId)
+        async let details = store.itemAnswer(rawId)
         var pi = await store.playInfo(rawId)
-        let it = await details
+        let answer = await details
+        let it = answer.item
+        if answer.blocked {                          // an old card or link to a title this profile may not play
+            title = ""; blocked = true; failed = true
+            return
+        }
         if pi == nil, let it, it.isShow {            // a series was asked for: play the episode it is up to
             id = await store.playableId(it)
             pi = await store.playInfo(id)

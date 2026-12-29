@@ -79,6 +79,8 @@ def _load():
                     _ix = json.load(f)
             except (OSError, ValueError):
                 _ix = {}
+            if not isinstance(_ix, dict):             # a file that holds "null" (written by an older build) is an empty one
+                _ix = {}
             for k in ("have", "yt", "fail", "plex", "coll", "cut", "res", "views", "pick", "own"):
                 _ix.setdefault(k, {})
         return _ix
@@ -86,6 +88,7 @@ def _load():
 
 def _save():
     with _lock:
+        _load()                                       # never write the file before it has been read: that stored "null"
         os.makedirs(ROOT, exist_ok=True)
         tmp = _INDEX + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:

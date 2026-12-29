@@ -7,7 +7,9 @@ import type { ArtTarget, ArtOption } from "../lib/api";
 const ACCENT = "#8b6cff", GREEN = "#38d39f", RED = "#ff5d6c";
 const NONE = "__none__";   // explicit "no logo" sentinel
 
-export function kindsFor(type: string): { id: string; label: string; aspect: string }[] {
+export function kindsFor(type: string, part?: "season" | "episode"): { id: string; label: string; aspect: string }[] {
+  if (part === "season") return [{ id: "poster", label: "Poster", aspect: "2 / 3" }];
+  if (part === "episode") return [{ id: "still", label: "Picture", aspect: "16 / 9" }];
   if (type === "collection") return [
     { id: "cardArt", label: "Card", aspect: "16 / 10" },
     { id: "cardLogo", label: "Card Logo", aspect: "16 / 9" },
@@ -32,7 +34,7 @@ export function kindsFor(type: string): { id: string; label: string; aspect: str
 }
 
 export default function ArtEditor({ target, onClose, onApplied, initialKind }: { target: ArtTarget; onClose: () => void; onApplied?: (kind: string, url: string) => void; initialKind?: string }) {
-  const kinds = kindsFor(target.type);
+  const kinds = kindsFor(target.type, target.part);
   const [kind, setKind] = useState(kinds.find((k) => k.id === initialKind)?.id ?? kinds[0].id);
   const aspect = kinds.find((k) => k.id === kind)!.aspect;
   const isLogo = kind === "logo" || kind === "cardLogo";   // both logo pickers show the FULL logo (contain), never cropped
@@ -135,16 +137,16 @@ export default function ArtEditor({ target, onClose, onApplied, initialKind }: {
         {/* Hard top clearance (2.75rem min) so the close ✕ always sits below the status bar, even if env(safe-area) resolves to 0 on the portalled full-screen modal. */}
         <div className="shrink-0 border-b border-white/[0.07] px-4 pb-3 pt-[max(2.75rem,env(safe-area-inset-top))] sm:px-5 sm:pb-4 sm:pt-5">
           <div className="flex items-center gap-3">
-            {target.poster ? <img src={target.poster} alt="" className="h-14 w-10 shrink-0 rounded-md object-cover ring-1 ring-white/10" /> : null}
+            {target.poster ? <img src={target.poster} alt="" className={`${target.part === "episode" ? "h-10 w-[72px]" : "h-14 w-10"} shrink-0 rounded-md object-cover ring-1 ring-white/10`} /> : null}
             <div className="min-w-0 flex-1">
               <h2 className="truncate font-display text-[18px] font-bold leading-tight">{target.title}</h2>
-              <div className="text-[12.5px]" style={{ color: "var(--color-fog-500)" }}>{target.type === "collection" ? `Collection${target.count ? ` · ${target.count} titles` : ""}` : target.type === "universe" ? "Universe" : (target.year || "")}</div>
+              <div className="text-[12.5px]" style={{ color: "var(--color-fog-500)" }}>{target.part ? (target.sub || "") : target.type === "collection" ? `Collection${target.count ? ` · ${target.count} titles` : ""}` : target.type === "universe" ? "Universe" : (target.year || "")}</div>
             </div>
             {changed ? <button onClick={revert} disabled={busy} className="shrink-0 rounded-full px-3 py-1.5 text-[12px] font-bold ring-1 ring-white/15 transition disabled:opacity-50" style={{ color: "var(--color-fog-200)" }}>↩ Revert</button>
               : data?.override ? <button onClick={reset} disabled={busy} className="shrink-0 rounded-full px-3 py-1.5 text-[12px] font-bold ring-1 ring-white/15 transition disabled:opacity-50" style={{ color: "var(--color-fog-200)" }}>Reset</button> : null}
             <button onClick={close} aria-label="Close" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/10 text-white transition active:bg-white/25"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3"><path d="M6 6l12 12M18 6L6 18" strokeLinecap="round" /></svg></button>
           </div>
-          <div className="mt-3 flex flex-wrap gap-1.5">
+          <div className={kinds.length > 1 ? "mt-3 flex flex-wrap gap-1.5" : "hidden"}>
             {kinds.map((k) => (
               <button key={k.id} onClick={() => setKind(k.id)} className="rounded-full px-3 py-1.5 text-[12px] font-bold transition" style={kind === k.id ? { background: `linear-gradient(135deg, ${ACCENT}, #d16bff)`, color: "#fff" } : { background: "rgba(255,255,255,0.06)", color: "var(--color-fog-400,#9a9ab0)" }}>{k.label}</button>
             ))}
@@ -159,14 +161,14 @@ export default function ArtEditor({ target, onClose, onApplied, initialKind }: {
             <button onClick={() => fileRef.current?.click()} disabled={busy} title="Upload from your device" className="flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-bold text-white transition disabled:opacity-50" style={{ background: `linear-gradient(135deg, ${ACCENT}, #d16bff)` }}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3"><path d="M12 16V4m0 0-5 5m5-5 5 5M5 20h14" strokeLinecap="round" strokeLinejoin="round" /></svg>Upload
             </button>
-            <input value={urlInput} onChange={(e) => setUrlInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && applyUrl()} placeholder="…drop an image, paste an image URL, or paste a ThePosterDB set link" className="min-w-0 flex-1 bg-transparent text-[13px] outline-none" style={{ color: "var(--color-fog-100)" }} />
+            <input value={urlInput} onChange={(e) => setUrlInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && applyUrl()} placeholder={typeof window !== "undefined" && window.innerWidth < 640 ? "…or paste an image link" : target.part ? "…drop an image or paste an image link" : "…drop an image, paste an image URL, or paste a ThePosterDB set link"} className="min-w-0 flex-1 bg-transparent text-[13px] outline-none" style={{ color: "var(--color-fog-100)" }} />
             {urlInput.trim() ? <button onClick={applyUrl} disabled={busy} className="shrink-0 rounded-lg px-4 py-1.5 text-[12px] font-bold text-white transition disabled:opacity-40" style={{ background: `linear-gradient(135deg, ${ACCENT}, #d16bff)` }}>{/theposterdb\.com\/(set|user|poster)\//i.test(urlInput) && !/images\./i.test(urlInput) ? "Import set" : "Use"}</button> : null}
           </div>
           {isFetching && !items.length ? <div className="grid place-items-center py-16"><div className="h-8 w-8 animate-spin rounded-full border-2 border-white/15 border-t-white/70" /></div>
             : items.length === 0 ? <div className="py-16 text-center text-[14px]" style={{ color: "var(--color-fog-500)" }}>{isLogo ? "No logo art found for this title." : "No candidates found."}</div>
-            : <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${wide ? 200 : 120}px, 1fr))` }}>
+            : <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${wide ? (typeof window !== "undefined" && window.innerWidth < 640 ? 150 : 200) : 120}px, 1fr))` }}>
                 <div className="relative overflow-hidden rounded-lg ring-1" style={{ aspectRatio: aspect, background: isLogo ? "linear-gradient(135deg,#1c1c26,#0f0f16)" : "#14141c", boxShadow: `0 0 0 2px ${ACCENT}` }}>
-                  {currentThumb ? <ArtThumb src={currentThumb} logo={isLogo} wide={wide} eager /> : <div className="grid h-full w-full place-items-center text-[11px] font-semibold" style={{ color: "var(--color-fog-500)" }}>default</div>}
+                  {currentThumb ? <ArtThumb src={currentThumb} logo={isLogo} wide={wide} eager /> : <div className="grid h-full w-full place-items-center text-[11px] font-semibold" style={{ color: "var(--color-fog-500)" }}>{selectedKey === NONE ? "none" : "default"}</div>}
                   <span className="absolute inset-x-0 bottom-0 py-1 text-center text-[10px] font-bold uppercase tracking-wide text-white" style={{ background: `linear-gradient(to top, ${ACCENT}dd, transparent)` }}>Current</span>
                 </div>
                 {isLogo ? (

@@ -142,7 +142,7 @@ export function cardDest(it: Item, style?: string, rowId?: string): string {
 function TvLogo({ rk, title, className, style }: { rk: string; title: string; className: string; style?: React.CSSProperties }) {
   const [ok, setOk] = useState(true);
   useEffect(() => { setOk(true); }, [rk]);
-  if (ok) return <Img src={`/img?rk=${rk}&t=logo`} alt={title} loading="lazy" decoding="async" onError={() => setOk(false)} className={className} style={style} />;
+  if (ok && !rk.startsWith("fs-v-")) return <Img src={`/img?rk=${rk}&t=logo`} alt={title} loading="lazy" decoding="async" onError={() => setOk(false)} className={className} style={style} />;   // a home video has no logo to ask for
   return <div className="truncate font-display font-extrabold leading-tight" style={{ ...style, fontSize: 20 }}>{title}</div>;
 }
 

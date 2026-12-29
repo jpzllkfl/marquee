@@ -87,6 +87,109 @@ def _parse(name):
     return cleaned, None, None
 
 
+def loose_name(stem, folder_name):
+    """A book file that sits straight in a folder: (title, author) from its own name. The part of
+    "Title - Author" that repeats the folder's name is the author; a file named like its folder
+    says nothing about who wrote it."""
+    fold = _clean(folder_name)
+    parts = [p.strip() for p in re.split(r"\s+[-–—]\s+", _clean(stem)) if p.strip()]
+    rest = [p for p in parts if p.lower() != fold.lower()]
+    if rest and len(rest) < len(parts):
+        return " - ".join(rest), fold
+    title = " - ".join(parts) or fold
+    return title, (None if title.lower() == fold.lower() else fold)
+
+
+_PLAIN = re.compile(r"^(?:track|part|pt|cd|disc|disk|chapter|ch|file|audio|book|e-?book|untitled)?\s*\d*$", re.I)
+
+
+def plain_name(stem):
+    """A file name that says nothing about the book ("01", "track 3", "book"): its folder names it."""
+    return bool(_PLAIN.match(_clean(stem)))
+
+
+_FFPROBE = None
+_tags_seen = {}               # (path, size, mtime) -> {"title", "album", "artist"}
+
+
+def _ffprobe():
+    global _FFPROBE
+    if _FFPROBE is None:
+        local = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bin", "ffprobe" + (".exe" if os.name == "nt" else ""))
+        _FFPROBE = os.environ.get("MEGAPLEX_FFPROBE") or (local if os.path.isfile(local) else (shutil.which("ffprobe") or ""))
+    return _FFPROBE
+
+
+def _audio_tags(path):
+    """The book's own details as written in the sound file: {"title", "album", "artist"}, any may
+    be missing. Asked once per file; nothing at all when ffprobe is not there."""
+    try:
+        st = os.stat(path)
+        key = (path, st.st_size, int(st.st_mtime))
+    except Exception:
+        return {}
+    if key in _tags_seen:
+        return _tags_seen[key]
+    out = {}
+    if _ffprobe():
+        try:
+            r = subprocess.run([_ffprobe(), "-v", "quiet", "-print_format", "json", "-show_entries", "format_tags", path],
+                               capture_output=True, timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            tags = (json.loads(r.stdout.decode("utf-8", "replace") or "{}").get("format") or {}).get("tags") or {}
+            low = {str(k).lower(): " ".join(str(v).split()) for k, v in tags.items()}
+            out = {"title": low.get("title") or "", "album": low.get("album") or "",
+                   "artist": low.get("album_artist") or low.get("artist") or low.get("composer") or ""}
+        except Exception:
+            out = {}
+    _tags_seen[key] = out
+    return out
+
+
+def _loose_book(folder_name, folder, names, f, alone):
+    """One book that is a single sound file straight in a folder (Author/Book.m4b). Its title and
+    author come from the file's own details, then from its name. `alone` = the only one in the
+    folder, which keeps the id the folder had before."""
+    path = os.path.join(folder, f)
+    stem = os.path.splitext(f)[0]
+    tags = _audio_tags(path)
+    name_title, name_author = loose_name(stem, folder_name)
+    ptitle, series, idx = _parse(name_title)
+    title = tags.get("album") or tags.get("title") or ptitle
+    author = tags.get("artist") or name_author
+    try:
+        sz = os.path.getsize(path)
+    except Exception:
+        sz = 0
+    own = next((os.path.join(folder, n) for n in names if n.lower().endswith(IMG_EXT) and os.path.splitext(n)[0].lower() == stem.lower()), None)
+    return {
+        "id": _bid(folder if alone else path), "title": title, "author": _clean(author) if author else "Unknown",
+        "series": series, "seriesIndex": idx, "searchTitle": title,
+        "folder": folder, "cover_local": own or (_find_cover_local(folder, names) if alone else None),
+        "tracks": [{"i": 0, "name": "Chapter 1", "file": f, "size": sz}], "trackCount": 1, "bytes": sz,
+        "single": True, "summary": "",
+    }
+
+
+def _loose_books(folder_name, folder, names):
+    """What the sound files straight in a top folder are. One file: that book. Several whole-book
+    files (.m4b) that are clearly different books by the folder's author: one book each.
+    Anything else is one book in chapters, named by its folder: None."""
+    loose = sorted([f for f in names if f.lower().endswith(AUDIO_EXT)], key=_natkey)
+    if len(loose) == 1:
+        if plain_name(os.path.splitext(loose[0])[0]) and not _audio_tags(os.path.join(folder, loose[0])).get("album"):
+            return None                              # "Book/01.mp3": the folder is the title, as before
+        return [_loose_book(folder_name, folder, names, loose[0], True)]
+    if loose and all(f.lower().endswith(".m4b") for f in loose):
+        fold = _clean(folder_name).lower()
+        albums = [(_audio_tags(os.path.join(folder, f)).get("album") or "").lower() for f in loose]
+        named = [loose_name(os.path.splitext(f)[0], folder_name) for f in loose]
+        by_tags = all(albums) and len(set(albums)) == len(albums)
+        by_name = all(a and t.lower() != fold for t, a in named) and all(fold in _clean(os.path.splitext(f)[0]).lower() for f in loose)
+        if by_tags or by_name:
+            return [_loose_book(folder_name, folder, names, f, False) for f in loose]
+    return None
+
+
 def _find_cover_local(folder, names):
     imgs = [f for f in names if f.lower().endswith(IMG_EXT)]
     if not imgs:
@@ -176,6 +279,10 @@ def _scan(root):
             continue
         subdirs = [d for d in names if os.path.isdir(os.path.join(apath, d))]
         if any(f.lower().endswith(AUDIO_EXT) for f in names) and not subdirs:
+            got = _loose_books(author, apath, names)       # Author/Book.m4b: the file is the book
+            if got is not None:
+                books.extend(got)
+                continue
             b = _make_book(None, author, apath)
             if b:
                 books.append(b)

@@ -193,6 +193,24 @@ def replace_episodes(rows, scanned_roots):
     return len(dead)
 
 
+def delete_episodes(ids):
+    """Forget these scanned episodes (index rows only)."""
+    ids = [(str(i),) for i in ids]
+    if not ids:
+        return 0
+    with _lock:
+        db = _db()
+        db.executemany("DELETE FROM episodes WHERE id=?", ids)
+        db.commit()
+    return len(ids)
+
+
+def episode_files():
+    """The file of every scanned episode, lower-cased: what a scan already knows."""
+    with _lock:
+        return {(r[0] or "").lower() for r in _db().execute("SELECT file FROM episodes")}
+
+
 def delete_episodes_under(root):
     """Forget every scanned episode whose file sits under a folder. Files are not touched."""
     base = root.rstrip("\\/").lower()

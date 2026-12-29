@@ -63,6 +63,8 @@ export type Item = {
   showStatus?: { status?: string | null; returning?: string | null; coming?: boolean; nextAir?: string | null; nextSeason?: number | null; seasons?: number | null } | null;
   year?: number;
   kind: "movie" | "show";
+  homeVideo?: boolean;   // a video that is matched to nothing: no trailer, cast or match
+  edited?: string[];     // details the owner typed in by hand
   summary: string;
   rating?: number | null;
   contentRating?: string;
@@ -115,7 +117,7 @@ export type Notif = { id: string; rk?: string; title: string; sub?: string; kind
 export type Row = { id: string; title: string; kind?: string; style?: string; accent?: string; items: Item[]; listId?: string };
 export type RowSpec = { id?: string; title: string; type: "list" | "genre" | "collection" | "universe" | "filter"; listId?: string; genre?: string; refId?: string; minYear?: number; minRating?: number; style?: string };
 export type Episode = { id: string; season: number; episode: number; title: string; summary: string; air: string; duration: number; rating?: number | null; still?: string | null; progress: number; watched: boolean };
-export type SeasonBlock = { season: number; count: number; watched: number; episodes: Episode[] };
+export type SeasonBlock = { season: number; count: number; watched: number; episodes: Episode[]; poster?: string };
 export type Home = { hero: Item[]; rows: Row[]; emptyLibrary?: boolean };
 export type LibraryResp = { items: Item[]; total: number; kind: string };
 export type CollectionCard = { id: string; title: string; count: number; kind: string; poster?: string | null; art?: string | null; logo?: string | null; logoHidden?: boolean; yearFrom?: number | null; yearTo?: number | null; movieCount?: number; showCount?: number };
@@ -201,21 +203,24 @@ async function get<T>(path: string): Promise<T> {
   return r.json() as Promise<T>;
 }
 
-export type StudioSession = { id: string; sessionId: string; title: string; sub: string; art: string; poster: string; logo: string | null; watcher: string; device: string; quality: string; transcode: boolean; pct: number; duration: number };
+export type StreamStopped = { ok?: boolean; stopped?: boolean; reason?: string };
+export type StudioSession = { id: string; sessionId: string; title: string; sub: string; art: string; poster: string; logo: string | null; watcher: string; device: string; quality: string; transcode: boolean; pct: number; duration: number; marquee?: boolean; paused?: boolean };
 export type DriveForecast = { trend: "filling" | "stable" | "freeing" | "gathering"; perDayGb: number; weeks: number | null };
 export type LibFolder = { path: string; source: "plex" | "marquee"; online: boolean; titles: number | null };
 export type LibScanResult = { at: number; ok: boolean; titles?: number; added?: number; removed?: number; took?: number; unmatched?: number; episodes?: number; error?: string };
 export type LibScanState = { running: boolean; kind: string | null; phase: string; started: number };
-export type UnmatchedFolder = { id: string; name: string; title: string; year?: number | null };
-export type ManagedLibrary = { kind: string; name: string; type: "movie" | "show"; titles: number; folders: LibFolder[]; plex: string | null; custom?: boolean; lastScan?: LibScanResult | null; unmatched?: UnmatchedFolder[] };
-export type LibraryOverview = { libraries: ManagedLibrary[]; plexConnected: boolean; scan: LibScanState; scannedEpisodes: number; sep: string };
+// `reason`: left out for a plain reason ("too small to be a film: 12 MB"); there is nothing to match.
+export type UnmatchedFolder = { id: string; name: string; title: string; year?: number | null; reason?: string };
+// `videos`: a library of videos that are matched to nothing (family videos, recordings).
+export type ManagedLibrary = { kind: string; name: string; type: "movie" | "show"; videos?: boolean; titles: number; folders: LibFolder[]; plex: string | null; custom?: boolean; lastScan?: LibScanResult | null; unmatched?: UnmatchedFolder[] };
+export type LibraryOverview = { libraries: ManagedLibrary[]; plexConnected: boolean; ownLibrary?: boolean; scan: LibScanState; scannedEpisodes: number; sep: string; auto?: { every: number; next: number | null; watch: boolean } };
 export type FsDrive = { path: string; letter: string; name: string; type: "fixed" | "removable" | "network" | "ram"; host?: string; total: number; used: number; free: number; online: boolean; libraries: string[] };
 export type FsOwner = { kind: string; name: string; root: string; source: "plex" | "marquee"; exact: boolean };
 export type FsFolder = { name: string; path: string; library: FsOwner | null; titles: number; contains?: string[] };
 export type FsListing = { ok: boolean; error?: string; path?: string; parent?: string; crumbs?: { name: string; path: string }[]; folders?: FsFolder[]; videos?: number; files?: number; more?: boolean; library?: FsOwner | null; contains?: { kind: string; name: string; path: string }[] };
 export type BackupFile = { name: string; size: number; at: number };
 export type RestoreDone = { name: string; at: number; files: number; error?: string };
-export type MaintenanceOverview = { backups: BackupFile[]; folder: string; daily: boolean; keep: number; busy: string | null; transcodeCache: number; canRestore?: boolean; restored?: RestoreDone | null; logs?: string[] };
+export type MaintenanceOverview = { backups: BackupFile[]; folder: string; daily: boolean; keep: number; busy: string | null; transcodeCache: number; canRestore?: boolean; docker?: boolean; restored?: RestoreDone | null; logs?: string[] };
 export type MaintenanceResult = { ok: boolean; error?: string; restarting?: boolean; name?: string; size?: number; files?: number; took?: number; freed?: number; saved?: number; databases?: { name: string; before: number; after: number; ok: boolean; healthy?: boolean; error?: string }[] };
 export type NetworkInfo = { port: number; savedPort: number; lan: string[]; publicUrl: string; host: string; hint?: string; portFixed?: boolean; docker?: boolean };
 export type LogTail = { ok: boolean; error?: string; lines: string[]; size?: number; at?: number };
@@ -321,7 +326,9 @@ export type BuildLibItem = { rk: string; title: string; year: number | null; kin
 export type RawUniverseCard = { id: string; name: string; accent: string; mode: string; members: number };
 export type RawUniverse = { id: string; name: string; accent?: string; members?: string[]; mode?: string; order?: string; hero?: string; summary?: string };
 export type ResolvedMember = { title: string; poster: string | null; kind: string; year: number | null; owned: boolean; rk?: string; tmdb?: number };
-export type ArtTarget = { type: "item" | "collection" | "universe"; id: string; title: string; year: number | null; poster: string | null; count?: number };
+// part: a season ("fs-s:<show id>:<season>", its poster) or an episode (its own id, its picture)
+// of a show Marquee indexed itself; `sub` is the line under the name in the picker.
+export type ArtTarget = { type: "item" | "collection" | "universe"; id: string; title: string; year: number | null; poster: string | null; count?: number; part?: "season" | "episode"; sub?: string };
 /** The owner's sheet for one page's theme music (see server/themes.py, describe()). */
 export type ThemeSheet = {
   ok: boolean; error?: string; choice?: string; options?: { v: string; t: string }[];
@@ -353,7 +360,15 @@ export type WantedPage = { ok: boolean; items: WantedRow[]; page: number; pages:
 export type WantedResult = { ok: boolean; error?: string; notOut?: boolean; started?: number; stopped?: number; films?: number; shows?: number; episodes?: number; skippedNotOut?: number; skipped?: { id: number; title?: string; why: string }[] };
 export type ShowGrid = { ok: boolean; inArr: boolean; seriesId?: number; missing?: number; seasons: { season: number; owned: number; total: number; missing: number; queued: number; upcoming: number; episodes: { episode: number; title: string; airDate: string | null; hasFile: boolean; monitored: boolean; aired: boolean; queued: boolean }[] }[] };
 export type RatingChoice = { id: string; label: string; rank: number | null };
-export type Me = { profile: Profile | null; kid: boolean; guest: boolean; fullAccess?: boolean; allowedKinds: string[]; studio: boolean; ratings: RatingChoice[] };
+// A title's details as the owner can edit them (a server on its own library).
+export type TitleDetailValues = { title: string; year: number | null; summary: string; genres: string[]; contentRating: string | null };
+export type TitleDetails = { ok: boolean; error?: string; id?: string; kind?: "movie" | "show"; homeVideo?: boolean; values?: TitleDetailValues; edited?: string[]; was?: Partial<TitleDetailValues>; ratings?: string[] };
+export type Me = { profile: Profile | null; kid: boolean; guest: boolean; fullAccess?: boolean; allowedKinds: string[]; studio: boolean; ownLibrary?: boolean; canDelete?: boolean; ratings: RatingChoice[] };
+// What deleting a title's files would remove (servers on their own library). `check` is handed
+// back with the confirmation so exactly this list is what gets deleted.
+export type DeletePlan = { ok: boolean; error?: string; id?: string; title?: string; scope?: "film" | "show" | "season" | "episode"; episodes?: number;
+  files?: { path: string; size: number }[]; bytes?: number; folders?: string[]; folderNote?: string; blocked?: string; check?: string; what?: string;
+  seasons?: { season: number; episodes: { id: string; episode: number; title: string }[] }[] };
 export type Share = { id: string; name: string; pin?: string; email?: string; maxRating: string; libs: string[]; fullAccess?: boolean; kid?: boolean; filter?: ContentFilter | null; created: number; lastSeen: number; url: string; token: string };
 
 // Where invite links point, decided by the server: reach says who can open it.
@@ -365,6 +380,7 @@ export type MegaSettings = {
   port: number; sync_art_to_plex: boolean; ui_scale: number; sections: Record<string, [string, string][]>;
   hw_transcode: "auto" | "off"; max_quality: string; fs_scan: boolean; scan_interval_min: number; collapse_collections: boolean;
   disks_always_awake: boolean; audio_lang?: string; sub_lang?: string; sub_mode?: string;
+  watch_files?: boolean; allow_delete?: boolean;
   smart_collections: boolean; smart_collection_rules: SmartRule[];
   is_setup: boolean; data_dir: string;
 };
@@ -376,6 +392,8 @@ export type ServerStatus = {
   catalog: { movies: number; shows: number; total: number; collections: number; size_mb: number; last_snapshot: number | null };
   imgcache: { files: number; size_mb: number; dir: string };
   encoder: string; hardware: boolean; profiles: number;
+  encoder_name?: string;          // the encoder in words: "NVIDIA graphics card", "The processor"
+  hw_setting?: "auto" | "off";    // the saved Hardware transcoding setting the encoder was chosen under
   import: { running: boolean; phase: string; items: number };
   warm: { running: boolean; done: number; total: number };
 };
@@ -442,7 +460,7 @@ export const api = {
   visionBulk: () => fetch("/api/vision/bulk", { method: "POST" }).then((r) => r.json() as Promise<{ ok: boolean; already?: boolean; error?: string }>),
   visionBulkStop: () => fetch("/api/vision/bulk/stop", { method: "POST" }).then((r) => r.json() as Promise<{ ok: boolean }>),
   filterProgress: () => get<FilterProgress>("/api/filter/progress"),
-  filterPrepare: (id: string) => fetch("/api/filter/prepare", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) }).then((r) => r.json() as Promise<{ ok: boolean; subs: boolean; vision: boolean }>),
+  filterPrepare: (id: string) => fetch("/api/filter/prepare", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) }).then((r) => r.json() as Promise<{ ok: boolean; subs: boolean; vision: boolean; read?: boolean; need?: boolean }>),
   filterReport: (id: string) => get<FilterReport>(`/api/filter/report?id=${encodeURIComponent(id)}`),
   me: () => get<Me>("/api/me"),
   shares: () => get<{ shares: Share[]; address?: LinkAddress; plex?: boolean }>("/api/shares"),
@@ -477,8 +495,8 @@ export const api = {
   libraries: () => get<LibraryOverview>("/api/studio/libraries"),
   fsDrives: () => get<{ drives: FsDrive[]; sep: string }>("/api/studio/fs/drives"),
   fsList: (path: string) => get<FsListing>(`/api/studio/fs/list?path=${encodeURIComponent(path)}`),
-  libraryList: () => get<{ items: { kind: string; name: string; type: "movie" | "show"; path: string; custom: boolean; empty?: boolean }[]; books?: { audiobooks: boolean; ebooks: boolean } }>("/api/libraries"),
-  libraryCreate: (name: string, type: "movie" | "show") =>
+  libraryList: () => get<{ items: { kind: string; name: string; type: "movie" | "show"; path: string; custom: boolean; empty?: boolean; videos?: boolean }[]; books?: { audiobooks: boolean; ebooks: boolean } }>("/api/libraries"),
+  libraryCreate: (name: string, type: "movie" | "show" | "video") =>
     fetch("/api/studio/libraries/create", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, type }) }).then((r) => r.json() as Promise<{ ok: boolean; error?: string; kind?: string; name?: string }>),
   libraryRename: (kind: string, name: string) =>
     fetch("/api/studio/libraries/rename", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, name }) }).then((r) => r.json() as Promise<{ ok: boolean; error?: string }>),
@@ -490,8 +508,8 @@ export const api = {
     fetch("/api/studio/libraries/folder/add", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, path }) }).then((r) => r.json() as Promise<{ ok: boolean; error?: string }>),
   libraryFolderRemove: (kind: string, path: string) =>
     fetch("/api/studio/libraries/folder/remove", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, path }) }).then((r) => r.json() as Promise<{ ok: boolean; error?: string; removedTitles?: number; removedEpisodes?: number }>),
-  studioStop: (sessionId: string) =>
-    fetch("/api/studio/stop", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionId }) }).then((r) => r.json() as Promise<{ ok: boolean; error?: string }>),
+  studioStop: (sessionId: string, reason?: string) =>
+    fetch("/api/studio/stop", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionId, reason }) }).then((r) => r.json() as Promise<{ ok: boolean; error?: string }>),
   studioDiscover: () => get<{ sections: DiscoverSection[]; items: TmdbCard[] }>("/api/studio/discover"),
   studioArtUpload: (file: Blob) => fetch("/api/art/upload", { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file }).then((r) => r.json() as Promise<{ ok: boolean; url?: string; error?: string }>),
   studioGenres: (media: string) => get<{ genres: Genre[] }>(`/api/studio/genres?media=${media}`),
@@ -609,8 +627,15 @@ export const api = {
     fetch("/api/update/publish", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ notes, bump }) }).then((r) => r.json() as Promise<{ ok: boolean; version?: string; error?: string }>),
   itemRefresh: (id: string) =>
     fetch("/api/item/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) }).then((r) => r.json() as Promise<{ ok: boolean; error?: string }>),
+  itemDetails: (id: string) => get<TitleDetails>(`/api/item/details?id=${encodeURIComponent(id)}`),
+  itemDetailsSave: (id: string, patch: Partial<TitleDetailValues> & { reset?: string[] | "all" }) =>
+    fetch("/api/item/details", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, ...patch }) }).then((r) => r.json() as Promise<TitleDetails>),
   itemWatched: (id: string, watched: boolean) =>
     fetch("/api/item/watched", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, watched }) }).then((r) => r.json() as Promise<{ ok: boolean; error?: string }>),
+  deletePlan: (id: string, season?: number, episode?: string) =>
+    fetch("/api/item/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, season, episode }) }).then((r) => r.json() as Promise<DeletePlan>),
+  deleteFiles: (id: string, check: string, season?: number, episode?: string) =>
+    fetch("/api/item/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, season, episode, check, confirm: true }) }).then((r) => r.json() as Promise<{ ok: boolean; error?: string; removed?: number; freed?: number; gone?: boolean; changed?: boolean }>),
   clearProgress: (id: string) =>
     fetch("/api/progress/clear", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) }).then((r) => r.json() as Promise<{ ok: boolean }>),
   matchSearch: (rk: string, q: string) =>
@@ -635,8 +660,14 @@ export const api = {
   trickplay: (id: string) => get<{ status: string; count?: number; rows?: number }>(`/api/trickplay?id=${encodeURIComponent(id)}`),
   next: (id: string) => get<NextEpisode>(`/api/next?id=${encodeURIComponent(id)}`),
   seasons: (id: string) => get<{ seasons: SeasonBlock[] }>(`/api/seasons?id=${encodeURIComponent(id)}`),
-  progress: (id: string, time: number, duration: number, state: "playing" | "paused" | "stopped") =>
-    fetch("/api/progress", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, time, duration, state }), keepalive: true }).catch(() => {}),
+  // The answer says when the owner has stopped this stream from Studio (and why).
+  progress: (id: string, time: number, duration: number, state: "playing" | "paused" | "stopped"): Promise<StreamStopped | null> =>
+    fetch("/api/progress", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, time, duration, state }), keepalive: true })
+      .then((r) => (r.ok ? (r.json() as Promise<StreamStopped>) : null)).catch(() => null),
+  // The stream failed: was it stopped by the owner? Notes nothing.
+  stoppedCheck: (id: string): Promise<StreamStopped | null> =>
+    fetch("/api/progress", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, check: true }) })
+      .then((r) => (r.ok ? (r.json() as Promise<StreamStopped>) : null)).catch(() => null),
   libraryHome: (kind: string) => get<{ hero: Item[]; rows: Row[] }>(`/api/library/home?kind=${encodeURIComponent(kind)}`),
   lists: () => get<{ lists: { id: string; name: string; count: number }[] }>("/api/lists"),
   listItems: (id: string) => get<{ id: string; name: string; items: Item[] }>(`/api/list?id=${encodeURIComponent(id)}`),

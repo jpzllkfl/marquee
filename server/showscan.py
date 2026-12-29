@@ -74,9 +74,10 @@ def norm_title(t):
     return re.sub(r"[^a-z0-9]+", "", t)
 
 
-def walk_root(root, known_files):
+def walk_root(root, known_files, small=None):
     """Every top-level folder under root, with the episode files Plex has not listed.
-    Yields (folder, plex_sibling_file_or_None, [(season, number, exact, path, size, mtime)])."""
+    Yields (folder, plex_sibling_file_or_None, [(season, number, exact, path, size, mtime)]).
+    `small`: a list that is given (path, size) for each episode file left out as too small."""
     try:
         names = sorted(os.listdir(root))
     except OSError:
@@ -105,6 +106,8 @@ def walk_root(root, known_files):
                 except OSError:
                     continue
                 if st.st_size < MIN_BYTES:
+                    if small is not None:
+                        small.append((full, st.st_size))
                     continue
                 found.append((p[0], p[1], p[2], full, st.st_size, int(st.st_mtime)))
         if found:

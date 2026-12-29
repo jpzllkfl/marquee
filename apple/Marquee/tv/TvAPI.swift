@@ -161,6 +161,9 @@ struct ShowGrid: Decodable {
 }
 struct GetMissingResp: Decodable { let ok: Bool?; let count: Int?; let upcoming: Int?; let message: String?; let error: String? }
 
+/// A title's details, or the news that this profile may not open it (the server refuses those).
+struct ItemAnswer { let item: Item?; let blocked: Bool }
+
 struct Home: Codable { let hero: [Item]?; let rows: [Row]? }
 struct LibHome: Codable { let hero: [Item]?; let rows: [Row]? }
 
@@ -635,7 +638,9 @@ final class TvStore: ObservableObject {
     var isKid: Bool { me?.kid ?? false }
 
     private var tunes: [String: ThemeTune] = [:]        // music already brought here (see warmTheme)
+    private var tuneChecked: [String: Date] = [:]       // when the server last said each of those is still the page's tune
     private var tuneFiles: [URL] = []
+    private static let tuneFresh: TimeInterval = 600    // a copy checked this recently is not asked about again
 
     private let session: URLSession = {
         let c = URLSessionConfiguration.default
@@ -852,20 +857,34 @@ final class TvStore: ObservableObject {
     /// Bumped when the library list changes, so the top bar draws itself again.
     @Published var libsStamp = 0
     private struct LibsResp: Decodable {
-        struct Lib: Decodable { let kind: String; let name: String }
+        struct Lib: Decodable { let kind: String; let name: String; let custom: Bool?; let empty: Bool? }
         let items: [Lib]
     }
-    /// The server's own list of libraries. Left as it is when the server is older or silent.
+    /// The server's own list of libraries: the usual ones under the names their owner chose, then
+    /// any library the owner added. A server that runs on its own folders also marks the usual
+    /// ones that have no folder yet (`empty`), and those are left out. A server with Plex behind
+    /// it marks none, so nothing is hidden there. Left as it is when the server is older or silent.
     func loadLibraries() async {
         guard let r = await get("/api/libraries", LibsResp.self), !r.items.isEmpty else { return }
         var seen = Set<String>()
-        var out: [TvLib] = []
+        var usual: [TvLib] = []
+        var added: [TvLib] = []
+        var empty = Set<String>()
         for l in r.items {
             let id = l.kind == "kidsmovies" ? "kids" : l.kind      // the app calls the kids film library "kids"
             let name = (id == "kids" && l.name == "Kids Movies") ? "Kids" : l.name
-            if seen.insert(id).inserted { out.append(TvLib(id: id, name: name)) }
+            guard seen.insert(id).inserted else { continue }
+            if l.empty == true { empty.insert(id); continue }
+            if l.custom == true { added.append(TvLib(id: id, name: name)) } else { usual.append(TvLib(id: id, name: name)) }
         }
-        TV_LIBS = out
+        if usual.isEmpty && added.isEmpty {
+            // no library has a folder yet: the usual list, as on a server that did not answer
+            TV_LIBS = TvLib.usual
+            TV_LIBS_EMPTY = []
+        } else {
+            TV_LIBS = usual + added
+            TV_LIBS_EMPTY = empty
+        }
         libsStamp += 1
     }
 
@@ -878,6 +897,8 @@ final class TvStore: ObservableObject {
         if r.ok == true {
             UserDefaults.standard.set(p.id, forKey: "tvLastProfile")
             me = await get("/api/me", TvMe.self)
+            // what this profile may open, and anything the owner has added or set up since
+            if !TvDebug.demo { await loadLibraries() }
             profileChosen = true
             return .ok
         }
@@ -896,6 +917,8 @@ final class TvStore: ObservableObject {
         UserDefaults.standard.removeObject(forKey: "tvPin")
         me = nil; profiles = []; profileChosen = false; authed = false
         localOrigin = nil
+        TV_LIBS = TvLib.usual; TV_LIBS_EMPTY = []       // the next server may be another one
+        tunes = [:]; tuneChecked = [:]
         ShelfLink.save(nil)
         TVTopShelfContentProvider.topShelfContentDidChange()
     }
@@ -934,6 +957,21 @@ final class TvStore: ObservableObject {
         }
     }
 
+    /// One question to the server about a page's music.
+    private enum TuneReply { case ready(ThemeTune), working, silent, unknown }
+    private func askTune(_ kind: String, _ id: String, warm: Bool) async -> TuneReply {
+        struct Resp: Codable { let state: String?; let key: String?; let v: String?; let url: String? }
+        let ident = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? id
+        guard let r = req("/api/theme?type=\(kind)&id=\(ident)&\(warm ? "warm=1" : "wait=15")"),
+              let data = try? await session.data(for: r).0,
+              let a = try? JSONDecoder().decode(Resp.self, from: data) else { return .unknown }
+        if a.state == "ready", let u = a.url, let k = a.key, let full = URL(string: u.hasPrefix("http") ? u : origin + u) {
+            return .ready(ThemeTune(key: "\(k).\(a.v ?? "")", url: full))
+        }
+        if a.state == "working" { return .working }
+        return a.state == "none" ? .silent : .unknown       // "none": no tune, or the owner chose silence
+    }
+
     /// The music for a page, or nil when there is none. The server fetches a new one in a few seconds.
     func themeTune(_ kind: String, _ id: String, warm: Bool = false) async -> ThemeTune? {
         if TvDebug.demo {
@@ -941,26 +979,63 @@ final class TvStore: ObservableObject {
             return URL(string: "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8").map { ThemeTune(key: "demo", url: $0) }
         }
         if let t = tunes["\(kind)|\(id)"] { return t }
-        struct Resp: Codable { let state: String?; let key: String?; let v: String?; let url: String? }
-        let ident = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? id
         for _ in 0..<(warm ? 1 : 3) {
-            guard !Task.isCancelled,
-                  let r = req("/api/theme?type=\(kind)&id=\(ident)&\(warm ? "warm=1" : "wait=15")"),
-                  let data = try? await session.data(for: r).0,
-                  let a = try? JSONDecoder().decode(Resp.self, from: data) else { return nil }
-            if a.state == "ready", let u = a.url, let k = a.key, let full = URL(string: u.hasPrefix("http") ? u : origin + u) {
-                return ThemeTune(key: "\(k).\(a.v ?? "")", url: full)
+            guard !Task.isCancelled else { return nil }
+            switch await askTune(kind, id, warm: warm) {
+            case .ready(let t): return t
+            case .working: continue
+            case .silent, .unknown: return nil
             }
-            if a.state != "working" { return nil }
         }
         return nil
     }
 
+    /// A page's music was already on this Apple TV (`old`), so it could start at once. The owner
+    /// can give a page another tune, another starting point or none at any time, so a copy last
+    /// checked more than ten minutes ago is checked again with one quick question. Answers nil
+    /// when nothing changed, or when the server could not say.
+    func themeChange(_ kind: String, _ id: String, from old: ThemeTune) async -> ThemeChange? {
+        guard !TvDebug.demo else { return nil }
+        let k = "\(kind)|\(id)"
+        if tunes[k]?.key == old.key, let at = tuneChecked[k], Date().timeIntervalSince(at) < TvStore.tuneFresh { return nil }
+        switch await askTune(kind, id, warm: true) {
+        case .ready(let now):
+            if now.key == old.key {
+                if tunes[k]?.key == old.key { tuneChecked[k] = Date() }
+                return nil
+            }
+            if let here = tunes[k], here.key == now.key { return .tune(here) }       // it was brought here meanwhile
+            tunes[k] = nil
+            tuneChecked[k] = nil
+            Task { [weak self] in                                                    // so that next time it starts at once
+                guard let self else { return }
+                await self.keepTune(k, now)
+            }
+            return .tune(now)
+        case .silent:
+            if tunes[k]?.key == old.key { tunes[k] = nil; tuneChecked[k] = nil }
+            return .silent
+        case .working, .unknown:
+            return nil                      // keep what is here, and ask again next time
+        }
+    }
+
     /// The remote is resting on this card: bring its music here now, so that it starts with the
-    /// page instead of after a download. About a megabyte; the last dozen are kept.
+    /// page instead of after a download. A copy that is already here is checked instead (the
+    /// owner may have changed the tune), so the page opens knowing.
     func warmTheme(_ kind: String, _ id: String) async {
-        guard !TvDebug.demo, TvThemes.current != "off",
-              let t = await themeTune(kind, id, warm: true), !t.url.isFileURL, !Task.isCancelled else { return }
+        guard !TvDebug.demo, TvThemes.current != "off" else { return }
+        let k = "\(kind)|\(id)"
+        if let have = tunes[k] {
+            _ = await themeChange(kind, id, from: have)
+            return
+        }
+        guard let t = await themeTune(kind, id, warm: true), !t.url.isFileURL, !Task.isCancelled else { return }
+        await keepTune(k, t)
+    }
+
+    /// Brings a tune's file here and notes it for its page. About a megabyte; the last dozen are kept.
+    private func keepTune(_ k: String, _ t: ThemeTune) async {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("themes", isDirectory: true)
         let file = dir.appendingPathComponent(t.key + ".mp3")
         if !FileManager.default.fileExists(atPath: file.path) {
@@ -969,7 +1044,8 @@ final class TvStore: ObservableObject {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             guard (try? data.write(to: file, options: .atomic)) != nil else { return }
         }
-        tunes["\(kind)|\(id)"] = ThemeTune(key: t.key, url: file)
+        tunes[k] = ThemeTune(key: t.key, url: file)
+        tuneChecked[k] = Date()
         tuneFiles.removeAll { $0 == file }
         tuneFiles.append(file)
         while tuneFiles.count > 12 {
@@ -977,6 +1053,7 @@ final class TvStore: ObservableObject {
             tunes = tunes.filter { $0.value.url != old }
             try? FileManager.default.removeItem(at: old)
         }
+        tuneChecked = tuneChecked.filter { tunes[$0.key] != nil }
     }
 
     /// "Play me this title's trailer": the server picks the best one, fetches it when it is new
@@ -1049,7 +1126,27 @@ final class TvStore: ObservableObject {
 
     func home() async -> Home? { await get("/api/home", Home.self) }
     func libraryHome(_ kind: String) async -> LibHome? { await get("/api/library/home?kind=\(kind)", LibHome.self) }
-    func item(_ id: String) async -> Item? { await get("/api/item?id=\(enc(id))", Item.self) }
+    func item(_ id: String) async -> Item? { await itemAnswer(id).item }
+    /// A title's details. The server answers 403 for a title this profile may not open (its
+    /// rating, its library or a blocked genre); that is told apart from a server that is away.
+    func itemAnswer(_ id: String) async -> ItemAnswer {
+        let path = "/api/item?id=\(enc(id))"
+        if TvDebug.demo {
+            let canned = await get(path, Item.self)
+            return ItemAnswer(item: canned, blocked: false)
+        }
+        guard let r = req(path) else { return ItemAnswer(item: nil, blocked: false) }
+        do {
+            let (data, resp) = try await session.data(for: r)
+            localFailures = 0
+            if (resp as? HTTPURLResponse)?.statusCode == 403 { return ItemAnswer(item: nil, blocked: true) }
+            let found = try? JSONDecoder().decode(Item.self, from: data)
+            return ItemAnswer(item: found, blocked: false)
+        } catch {
+            if !Task.isCancelled, (error as? URLError)?.code != .cancelled { noteUnreachable() }
+            return ItemAnswer(item: nil, blocked: false)
+        }
+    }
     func seasons(_ id: String) async -> [SeasonBlock] { (await get("/api/seasons?id=\(enc(id))", SeasonsResp.self))?.seasons ?? [] }
     func playInfo(_ id: String) async -> PlayInfo? { await get("/api/playinfo?id=\(enc(id))", PlayInfo.self) }
     func contentFilter(_ id: String, lvl: String?) async -> FilterResp? {

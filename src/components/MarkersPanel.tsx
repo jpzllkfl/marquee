@@ -315,7 +315,7 @@ export default function MarkersPanel() {
                   {season.items.map((e) => <EpisodeRow key={e.rk} e={e} busy={busy} act={act} />)}
                 </ul>
                 <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px]" style={{ color: DIM }}>
-                  {Object.entries(SRC).map(([k, v]) => (
+                  {Object.entries(SRC).filter(([k]) => plex !== false || k !== "plex").map(([k, v]) => (
                     <span key={k} className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full" style={{ background: v.color }} />{v.label}</span>
                   ))}
                 </div>

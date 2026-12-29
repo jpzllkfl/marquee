@@ -167,6 +167,14 @@ def stage_restore(data_dir, name):
     return {"ok": True, "name": name}
 
 
+def cancel_restore(data_dir):
+    """Forget a restore that was noted down but will not happen (the server could not restart)."""
+    try:
+        os.remove(os.path.join(data_dir, _RESTORE_MARK))
+    except OSError:
+        pass
+
+
 def apply_pending_restore(data_dir):
     """Called once at start, before anything opens the data. Lays the chosen backup's own
     files (databases and settings) over the data folder. Anything not in the backup (artwork

@@ -60,7 +60,7 @@ function ContinueCard({ it, play }: { it: Item; play: boolean }) {
         ) : null}
 
         <div className="absolute inset-x-0 bottom-0 p-3.5">
-          <LogoTitle rk={it.showRk || it.id} title={cleanTitle(it.show || it.title)} imgClass="mb-2 max-h-[54px] w-auto max-w-[80%] object-contain object-left sm:max-h-[62px]" textClass="mb-1.5 truncate text-[16.5px] font-bold tracking-[-0.01em]" style={{ filter: "drop-shadow(0 3px 12px rgba(0,0,0,0.85))" }} />
+          <LogoTitle rk={it.showRk || it.id} plain={String(it.id).startsWith("fs-v-") && !it.logo} title={String(it.id).startsWith("fs-v-") ? it.title : cleanTitle(it.show || it.title)} imgClass="mb-2 max-h-[54px] w-auto max-w-[80%] object-contain object-left sm:max-h-[62px]" textClass="mb-1.5 truncate text-[16.5px] font-bold tracking-[-0.01em]" style={{ filter: "drop-shadow(0 3px 12px rgba(0,0,0,0.85))" }} />
           <div className="flex items-center gap-2 text-[11px] font-semibold" style={{ color: "var(--color-fog-400,#9a9ab0)" }}>
             <span>{it.sub || (it.year ? String(it.year) : "")}</span>
             {left ? <><span className="opacity-40">·</span><span>{left < 60 ? `${left}m left` : `${fmtTime(left * 60)} left`}</span></> : null}

@@ -193,7 +193,7 @@ export default function Hero({ items }: { items: Item[] }) {
     else { qc.invalidateQueries({ queryKey: ["watchlist"] }); qc.invalidateQueries({ queryKey: ["home"] }); }
   };
 
-  const kindLabel = it.isUniverse ? "Universe" : it.isCollection ? "Collection" : it.kind === "movie" ? "Film" : "Series";
+  const kindLabel = it.isUniverse ? "Universe" : it.isCollection ? "Collection" : String(it.id).startsWith("fs-v-") ? "Video" : it.kind === "movie" ? "Film" : "Series";
   const metaBits = [
     (it.isCollection || it.isUniverse) && (it.count ?? it.movieCount) ? `${it.count ?? it.movieCount} titles` : null,
     !it.isCollection && !it.isUniverse && it.year ? String(it.year) : null,

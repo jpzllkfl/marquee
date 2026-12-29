@@ -195,17 +195,43 @@ owner; nobody else sees these controls.
 - **Create a library** of your own (for example "Stand-up" or "Home cinema"), rename
   any library, or remove a folder. Removing a folder only takes its titles out of
   Marquee; your files are never touched.
-- **Scan** reads a library again now. Otherwise Marquee looks for new and removed files
-  on a timer you choose under **Library options** (15 minutes to 3 hours).
+- **Home videos** is a third kind of library, next to Films and Series in the **New
+  library** list. Use it for your own recordings and anything else that is not a
+  published film or show. Every video in the folder becomes a title straight away:
+  named after its file, dated from the file, with a picture taken from the video
+  itself. Each folder inside it becomes a group you can browse. Nothing is looked up
+  online, and they play, resume and search like everything else.
+- **New and removed files are noticed by themselves.** While Marquee is in use it looks
+  at your library folders every few seconds, and a film or episode you copy in appears
+  within about a minute (it waits until the copy has finished). A file you remove leaves
+  the same way. While nobody is using Marquee it leaves the disks alone and looks on a
+  timer instead, which you choose under **Library options** (15 minutes to 3 hours);
+  turn on **Keep library disks awake** there to have it look all day. A change to the
+  timer applies at once. **Scan** reads a library again now. The switch for all this is
+  **Library options → Notice new files right away**.
+- **Delete** a film, a whole show, a season or one episode from the title's menu →
+  **Delete…**. This is off until you turn on **Library options → Allow deleting files**,
+  and it is only ever offered to you and to members with full access, never on a child's
+  profile, a profile with a limit, or a guest. Marquee first shows exactly which files
+  would go and how much space they take; nothing is deleted until you confirm. It removes
+  the video and the files named after it beside it (subtitles, `.nfo`, pictures), and
+  the title's folder only when nothing else is left in it. It never touches anything
+  outside the library's own folders. In Docker the media must be mounted without `:ro`
+  for this (see [Where your files must be visible](#where-your-files-must-be-visible)).
+- Both of these are for a server that reads its own folders. If Marquee reads a Plex
+  library instead, Plex decides what is in the library and Marquee follows it.
 - **Folders that were not recognised** are listed under their library with a **Match**
   button: search for the right film or show and pick it. Marquee remembers your choice.
   A wrong match on a title already in the library is fixed the same way, from the
   title's menu → **Fix Match**.
+- **Files that were left out** are listed in the same place with the reason, for
+  example "too small to be a film: 12 MB", so nothing goes missing without a word.
 - **Audiobooks and Books** get their folders on the same page.
 
-Good to know: a film must be on TMDB to be listed (home videos have no place yet),
-films under 50 MB and episodes under 20 MB are treated as samples and skipped, and
-Marquee has no "delete this file" button; remove files in your file manager and scan.
+Good to know: in a film or series library a title must be on TMDB to be listed (your
+own recordings go in a Home videos library), films under 50 MB and episodes under
+20 MB are treated as samples and left out, as are home videos under 1 MB, and
+files cannot be deleted from Marquee until you allow it (see **Delete** above).
 
 ### Add people
 
@@ -228,7 +254,22 @@ it in **Settings → Network**. Links are then made with it automatically.
 
 Limits are enforced by the server, not only hidden in the app: a limited person
 cannot open or play a title outside their libraries or above their limit, even with a
-direct link.
+direct link. Universes with nothing they may open are hidden, and Discover leaves out
+titles rated above their limit (for a child's limit, also titles with no known rating).
+
+### See who is watching, and stop a stream
+
+**Studio → Dashboard** lists what is playing now and who is watching. **Stop** on a
+stream ends it: you can add a short reason, the person's player stops and shows "The
+owner stopped this stream" with your reason, and the server stops converting that
+video. Only the owner and full-access members can do this.
+
+### Watch together
+
+In the player, **Watch together** starts a room and gives you a link and a 6-character
+code. The link is built on the same address invite links use, so it also tells you
+when it only works on your home network or when there is no address to share yet. The
+code works either way for anyone who can open your Marquee.
 
 ### Change artwork
 
@@ -238,6 +279,10 @@ or logo from TMDB and fanart.tv, paste a link, or upload your own picture. **Res
 goes back to the automatic choice. Collections and universes work the same way.
 **Studio → Artwork** goes through a whole library at once.
 
+On a server that reads your folders itself, a season's poster and an episode's picture
+can be changed too: on the show's page, right-click (press and hold on a phone) the
+season's button or the episode, then **Change poster** or **Change picture**.
+
 ### Change theme music
 
 Title, collection and universe pages play a short theme. To change one, use the same
@@ -245,12 +290,26 @@ menu → **Change theme music**: choose another tune, paste a link, upload a sou
 file, set where it starts, or choose **No music**. The change applies to everyone at
 once.
 
+### Edit a title's details
+
+To change what a title says about itself, use the same menu → **Edit details**: its
+title, year, description, genres and age rating. What you type stays when the library
+is scanned or refreshed. **Reset** beside a field puts back what the scan found, and
+**Reset all** does the same for the whole title. It works for films, series and home
+videos; an episode keeps the details of its series.
+
+A home video starts with no age rating. A profile or invite limited to PG or lower
+only sees the home videos you have given a rating within its limit, and a Kids
+profile only sees a Home videos library once you add it to that profile's libraries.
+
 ### Settings, if you are coming from Plex
 
 | In Plex | In Marquee |
 |---|---|
 | Libraries, add folders, scan | Settings → Libraries |
 | Fix Match, Refresh, mark watched | The title's menu |
+| Edit a title's name, summary, genres, rating | The title's menu → Edit details |
+| Delete a film, show, season or episode | The title's menu → Delete… (after you allow it in Settings → Libraries) |
 | Posters, backgrounds, theme music | The title's menu, or Studio → Artwork |
 | Users, Home users, restrictions | Settings → Profiles and Settings → Sharing |
 | Remote Access | Settings → Network (you bring the tunnel or proxy) |
@@ -262,8 +321,8 @@ once.
 | Updates | Settings → Updates |
 | Change the PIN, sign devices out | Settings → Security |
 
-Not in Marquee today: editing a title's own details by hand, scanning the moment a
-file changes (it is on a timer), music and photo libraries, tuner Live TV and DVR,
+Not in Marquee today: music and photo
+libraries, tuner Live TV and DVR,
 opening your router automatically, and separate quality limits for remote viewers.
 
 ---
@@ -314,7 +373,10 @@ Marquee plays the real files, so it must be able to open them.
     - /mnt/tank/media:/data/movies:ro
   ```
 
-Read-only (`:ro`) is recommended: watching never needs to change your media.
+Read-only (`:ro`) is recommended: watching never needs to change your media. The one
+thing that needs more is deleting files from inside Marquee: for that, leave `:ro` off
+(`/mnt/tank/movies:/media/movies`) and turn on **Allow deleting files** in
+**Settings → Libraries**. With `:ro` in place Marquee simply says it cannot delete.
 
 ---
 
@@ -329,26 +391,104 @@ the `server` folder on an install without Docker. It holds your settings and key
 a copy somewhere else. The library index and artwork can always be rebuilt from your
 media; your settings, profiles and history cannot.
 
+The nightly backup runs between 2 and 6 in the morning by the server's clock. In Docker
+that clock is UTC unless you set `TZ` (for example `TZ=America/Chicago`) in `.env`.
+
+**Restore** on a backup puts it back: Marquee first saves how things are right now as
+a new backup, restarts itself, and lays the chosen backup's settings and databases in
+as it starts. It is offered in Docker, on Linux and macOS, and on a Windows install
+that reads its own folders. If Marquee has not come back after a minute, start it
+again; the backup is put back at that start. A Windows server that uses Plex has no
+Restore button: stop Marquee, copy the files from the backup's `data` folder over the
+ones in Marquee's data folder, and start it again.
+
+### Free up space
+
+**Studio → Storage** has a storage autopilot. **Scan** looks for exact duplicates,
+films and series everyone has finished and nobody has played for a year (18 months in
+a kids' library), titles never played and rated low, and junk such as empty folders. It
+only suggests. **Move to holding** renames the files you tick into a `_Marquee Holding`
+folder on the same disk, and **Put it back** undoes that; nothing is deleted unless you
+empty the holding folder yourself. A series is left out whenever one of its episodes
+was not found on disk during the scan, so a drive that dropped off cannot make it look
+finished. In Docker, and usually on Linux and macOS, the autopilot can list suggestions
+but cannot move anything yet: move the files yourself.
+
 This folder contains your keys. Do not share it or put it in a public place.
 
 ---
 
 ## Graphics-card video conversion
 
-Marquee tries NVIDIA, Intel and AMD encoders in that order and falls back to the
-processor if none works. Nothing to set on an install without Docker, as long as your
-ffmpeg build supports your card.
+A graphics card converts video several times faster than the processor, which matters
+when a few people watch at once. Marquee looks for one by itself. It tries NVIDIA, then
+Intel Quick Sync, then AMD (on Linux: Intel or AMD through VA-API), and uses the
+processor if none works. Each one is tried for real by converting a second of test
+picture, so a card that cannot do the job is not chosen.
 
-In Docker, uncomment the matching block in `docker-compose.yml`:
+**Settings → Playback → Converting video now** shows what was picked: the card, or
+"The processor". The server's log says why a card was passed over
+(`docker logs marquee 2>&1 | grep transcode`).
 
-- **NVIDIA:** install the
-  [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html),
-  then the `deploy:` block.
-- **Intel (Quick Sync):** the `devices: - /dev/dri:/dev/dri` lines. This has not been
-  tested in Docker; if the card is not picked up, Marquee uses the processor.
-- **AMD on Linux** is not used yet; Marquee uses the processor.
+Without Docker there is nothing to set, as long as your ffmpeg build and the card's
+driver support it. In Docker the card has to be passed in to the container:
 
-To turn it off, set **Settings → Playback → Hardware transcoding** to Off.
+### NVIDIA
+
+Install the
+[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
+on a Linux host (Docker Desktop on Windows needs only the normal NVIDIA driver). Then
+either add `--gpus all` to the `docker run` command:
+
+```bash
+docker run -d --name marquee --restart unless-stopped --gpus all \
+  -p 3200:3200 -v /path/to/marquee-data:/data -v /path/to/your/media:/media:ro \
+  ghcr.io/jpzllkfl/marquee-server:latest
+```
+
+or uncomment the `deploy:` block in `docker-compose.yml`.
+
+Checked in December 2026 with Docker Desktop on Windows and an RTX card: conversion,
+jumping around in a title, HDR titles, and the copies made for the phone app all ran on
+the card. A Linux host uses the same toolkit, but has not been tried by us.
+
+### Intel and AMD (Linux hosts)
+
+Pass the card in as `/dev/dri`: add `--device /dev/dri:/dev/dri` to the `docker run`
+command, or uncomment the `devices:` lines in `docker-compose.yml`. The image carries the
+drivers: Intel's two (recent and older chips) and the Quick Sync runtime in the
+Intel/AMD-processor image, and Mesa's for AMD cards in both images.
+
+**This has not been run on a real Intel or AMD card.** What was checked: the image has
+the encoders and the drivers; with no card, or with a `/dev/dri` that has no usable card
+behind it, Marquee is on the processor within a second or two and titles play as usual;
+a driver that claims to work but writes video nothing can play is turned down. If your
+card is not picked up, or a title fails on it, Marquee uses the processor for it, so
+trying costs nothing.
+
+If the card is not picked up:
+
+- `docker exec marquee vainfo --display drm --device /dev/dri/renderD128` should list
+  `VAProfileH264... : VAEntrypointEncSlice` (or `EncSliceLP`). No such line means the
+  driver cannot encode on this card.
+- An Intel chip from before about 2015 needs Intel's older driver. If it is not chosen
+  by itself, add `-e LIBVA_DRIVER_NAME=i965`.
+- Some Intel chips only encode with Intel's non-free driver, which is not in the image.
+- More than one card: `-e MEGAPLEX_VAAPI_DEVICE=/dev/dri/renderD129` picks one.
+- If the container does not run as root, it must be in the host's `render` group.
+- Docker Desktop on Windows or a Mac cannot pass an Intel or AMD card in.
+
+### Good to know
+
+- The drivers, and the setting NVIDIA needs, are part of the image from the release
+  after 1.5.0. A server that was updated inside the app still runs the image it was
+  made from, so pull the new image once (see [Updating](#updating)). On the 1.5.0
+  image an NVIDIA card is only used if you add
+  `-e NVIDIA_DRIVER_CAPABILITIES=compute,video,utility` to the `docker run` command.
+- A title the card cannot handle is converted by the processor instead, and a card that
+  stops answering is no longer asked. Nothing has to be restarted.
+- To turn it off, set **Settings → Playback → Hardware transcoding** to Off and save.
+  "Converting video now" then says "The processor".
 
 ---
 
@@ -459,6 +599,7 @@ the one saved in the app.
 | `MEGAPLEX_PLEX_URL` | Plex address | – |
 | `MEGAPLEX_PLEX_TOKEN` | Plex token | – |
 | `MEGAPLEX_HW_TRANSCODE` | `auto` or `off` | auto |
+| `MEGAPLEX_VAAPI_DEVICE` | Linux: the card to use through VA-API, when there are several | the first that works |
 | `MEGAPLEX_MAX_QUALITY` | `original`, `1080`, `720` or `480` | original |
 | `MEGAPLEX_FFMPEG`, `MEGAPLEX_FFPROBE` | full paths, if they are not on the PATH | – |
 | `MEGAPLEX_SERVICES` | `off` ignores every download service, whatever is saved | – |

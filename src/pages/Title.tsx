@@ -11,7 +11,7 @@ import TrailerVideo, { SoundButton } from "../components/TrailerVideo";
 import { useTrailer } from "../lib/trailer";
 import { useThemeMusic } from "../lib/themeMusic";
 import { ReleaseSearchModal, ShowManageModal } from "../components/ReleaseSearch";
-import { useItemMenu } from "../components/ItemMenu";
+import { useItemMenu, type MenuTarget } from "../components/ItemMenu";
 import Img from "../components/Img";
 import DownloadButton from "../components/DownloadButton";
 import { useWant, useWantRefresh, WANT_LABEL } from "../lib/want";
@@ -115,6 +115,7 @@ export default function Title() {
   // Owner tools live in ONE menu (they used to be a headline button next to Play)
   const itemMenu = useItemMenu();
   const [manageOpen, setManageOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement>(null);   // the phone's More button: its menu opens upward when there is no room below
   const HeartIcon = ({ filled }: { filled: boolean }) => <svg width="20" height="20" viewBox="0 0 24 24" fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2.1"><path d="M12 21s-7.5-4.6-10-9.3C.6 8.9 2 5.5 5.2 5.1 7 4.9 8.7 5.8 12 8.6c3.3-2.8 5-3.7 6.8-3.5C22 5.5 23.4 8.9 22 11.7 19.5 16.4 12 21 12 21z" strokeLinejoin="round" /></svg>;
   const ThumbIcon = ({ down }: { down?: boolean }) => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" style={down ? { transform: "rotate(180deg)" } : undefined}><path d="M7 11v9H4a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3zm0 0 4-7a2 2 0 0 1 2 2v3h5a2 2 0 0 1 2 2.3l-1.2 6A2 2 0 0 1 16.8 20H7" strokeLinecap="round" strokeLinejoin="round" /></svg>;
   const BookmarkIcon = ({ filled }: { filled: boolean }) => <svg width="20" height="20" viewBox="0 0 24 24" fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2.2"><path d="M6 4h12a1 1 0 0 1 1 1v15l-7-4-7 4V5a1 1 0 0 1 1-1Z" strokeLinecap="round" strokeLinejoin="round" /></svg>;
@@ -286,10 +287,10 @@ export default function Title() {
           </>
         ) : null}
         {!canManage ? null : <>
-        <button onClick={() => { setManageOpen(false); openManage(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[14px] font-semibold transition hover:bg-white/8" style={{ color: "var(--color-fog-100)" }}>
+        {it.homeVideo ? null : <button onClick={() => { setManageOpen(false); openManage(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[14px] font-semibold transition hover:bg-white/8" style={{ color: "var(--color-fog-100)" }}>
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" strokeLinecap="round" /></svg>
           {manageLabel}
-        </button>
+        </button>}
         <button onClick={(e) => { setManageOpen(false); itemMenu.open({ type: "item", id: it.id, title: it.title, poster: it.poster ?? null, year: it.year ?? null, kind: it.kind, progress: it.progress, missing: it.missing, tmdb: it.tmdb }, e.clientX, e.clientY); }}
           className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[14px] font-semibold transition hover:bg-white/8" style={{ color: "var(--color-fog-100)" }}>
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="m3 16 5-5 4 4 3-3 6 6" strokeLinejoin="round" /></svg>
@@ -374,15 +375,15 @@ export default function Title() {
             <CircleAction label={inWl ? "In My List" : "My List"} onClick={toggleWl} active={inWl}><BookmarkIcon filled={inWl} /></CircleAction>
             <CircleAction label={curRated === "up" ? "Liked" : "Like"} onClick={() => rate("up")} active={curRated === "up"}><ThumbIcon /></CircleAction>
             {!it.missing && it.kind !== "show" ? <DownloadButton look="circle" meta={{ id: it.id, title, sub: it.year ? String(it.year) : "", poster: it.poster }} /> : null}
-            <div className="relative">
+            <div className="relative" ref={moreRef}>
               <CircleAction label="More" onClick={() => setManageOpen((v) => !v)} active={manageOpen}><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.9" /><circle cx="12" cy="12" r="1.9" /><circle cx="19" cy="12" r="1.9" /></svg></CircleAction>
-              <ManageMenu more />
+              <ManageMenu more up={!!moreRef.current && moreRef.current.getBoundingClientRect().bottom + 230 > window.innerHeight} />
             </div>
           </div>
 
           {it.summary ? <p className="mt-6 text-[15px] leading-relaxed" style={{ color: "var(--color-fog-300)" }}>{it.summary}</p> : null}
           <div className="flex"><NextSeason /></div>
-          {it.kind === "show" ? <Episodes id={id!} start={nextEp?.season} tmdb={canManage ? it.tmdb : null} show={{ title, poster: it.poster }} /> : null}
+          {it.kind === "show" ? <Episodes id={id!} start={nextEp?.season} tmdb={canManage ? it.tmdb : null} manage={canManage} show={{ title, poster: it.poster }} /> : null}
           <div className="mt-6"><Facts /></div>
           <Cast />
           <MoreLikeThis it={it} />
@@ -458,7 +459,7 @@ export default function Title() {
         </div>
       </section>
       <div className="home-wide relative z-10 px-4 pt-2 sm:px-8">
-        {it.kind === "show" ? <Episodes id={id!} start={nextEp?.season} tmdb={canManage ? it.tmdb : null} show={{ title, poster: it.poster }} /> : null}
+        {it.kind === "show" ? <Episodes id={id!} start={nextEp?.season} tmdb={canManage ? it.tmdb : null} manage={canManage} show={{ title, poster: it.poster }} /> : null}
         <Cast />
         <MoreLikeThis it={it} />
         <section className="mt-12 grid gap-x-14 gap-y-6 lg:grid-cols-[minmax(0,1fr)_420px]">
@@ -518,8 +519,26 @@ function MoreLikeThis({ it }: { it: Item }) {
   );
 }
 
-function Episodes({ id, start, tmdb, show }: { id: string; start?: number | null; tmdb?: number | null; show?: { title: string; poster?: string | null } }) {
+function Episodes({ id, start, tmdb, show, manage }: { id: string; start?: number | null; tmdb?: number | null; manage?: boolean; show?: { title: string; poster?: string | null } }) {
   const [sp] = useSearchParams();
+  // Right-click or press-and-hold a season or an episode of a show Marquee indexed itself: the
+  // same menu the cards have (an episode: play, watched, its picture; a season: its poster).
+  const partMenu = useItemMenu();
+  const own = id.startsWith("fs-");
+  const lp = useRef({ timer: 0, fired: false, x: 0, y: 0 });
+  const held = (t: MenuTarget) => ({
+    onContextMenu: (e: React.MouseEvent) => { e.preventDefault(); partMenu.open(t, e.clientX, e.clientY); },
+    onTouchStart: (e: React.TouchEvent) => {
+      const p = e.touches[0]; lp.current.fired = false; lp.current.x = p.clientX; lp.current.y = p.clientY;
+      clearTimeout(lp.current.timer);
+      lp.current.timer = window.setTimeout(() => { lp.current.fired = true; partMenu.open(t, lp.current.x, lp.current.y); }, 480);
+    },
+    onTouchMove: (e: React.TouchEvent) => { const p = e.touches[0]; if (Math.abs(p.clientX - lp.current.x) > 10 || Math.abs(p.clientY - lp.current.y) > 10) clearTimeout(lp.current.timer); },
+    onTouchEnd: () => clearTimeout(lp.current.timer),
+    onTouchCancel: () => clearTimeout(lp.current.timer),
+  });
+  // the tap that ends a press-and-hold must not also play the episode or switch season
+  const heldClick = (e: React.MouseEvent) => { if (lp.current.fired) { lp.current.fired = false; e.preventDefault(); e.stopPropagation(); return true; } return false; };
   const wantSeason = sp.get("s") != null && sp.get("s") !== "" ? Number(sp.get("s")) : null;
   const { data } = useQuery({ queryKey: ["seasons", id], queryFn: () => api.seasons(id) });
   const owned = data?.seasons ?? [];
@@ -565,7 +584,8 @@ function Episodes({ id, start, tmdb, show }: { id: string; start?: number | null
         <h2 className="shrink-0 font-display text-[21px] font-bold">Episodes</h2>
         <div className="rail -mr-4 flex min-w-0 gap-1.5 overflow-x-auto pr-4 sm:-mr-8 sm:pr-8">
           {seasons.map((s) => (
-            <button key={s.season} onClick={() => setSel(s.season)} aria-pressed={cur?.season === s.season}
+            <button key={s.season} onClick={(e) => { if (!heldClick(e)) setSel(s.season); }} aria-pressed={cur?.season === s.season}
+              {...(own && manage && s.episodes.length ? held({ type: "season", id: `fs-s:${id}:${s.season}`, title: s.season === 0 ? "Specials" : `Season ${s.season}`, sub: show?.title, poster: (s as { poster?: string }).poster || show?.poster }) : {})}
               ref={cur?.season === s.season ? (el) => { const row = el?.parentElement; if (el && row && (el.offsetLeft < row.scrollLeft || el.offsetLeft + el.offsetWidth > row.scrollLeft + row.clientWidth)) row.scrollLeft = el.offsetLeft - 16; } : undefined}
               className="shrink-0 rounded-full px-3.5 py-1.5 text-[13px] font-bold transition"
               style={cur?.season === s.season ? { background: "#fff", color: "#000" } : { background: "rgba(255,255,255,0.08)", color: "var(--color-fog-300)" }}>
@@ -610,7 +630,8 @@ function Episodes({ id, start, tmdb, show }: { id: string; start?: number | null
             ); })() : null}
           </div>
         ) : ep ? (
-          <Link key={ep.id} to={`/watch/${ep.id}`} className="group flex items-center gap-3.5 rounded-2xl p-2 transition hover:bg-white/[0.05]">
+          <Link key={ep.id} to={`/watch/${ep.id}`} onClick={heldClick} className="group flex items-center gap-3.5 rounded-2xl p-2 transition hover:bg-white/[0.05]"
+            {...(ep.id.startsWith("fs-ep-") ? held({ type: "episode", id: ep.id, title: ep.title || `Episode ${ep.episode}`, sub: `${show?.title ? show.title + " · " : ""}S${cur.season} · E${ep.episode}`, poster: ep.still, progress: ep.progress > 2 && ep.progress < 98 ? ep.progress : 0 }) : {})}>
             <div className="card-elev relative aspect-video w-[128px] shrink-0 overflow-hidden rounded-xl ring-1 ring-white/[0.06] sm:w-[178px]" style={{ background: "var(--color-ink-800)" }}>
               {ep.still ? <Img src={ep.still} alt="" loading="lazy" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" /> : null}
               <div className="pointer-events-none absolute inset-0 grid place-items-center bg-black/25 opacity-0 transition-opacity group-hover:opacity-100">

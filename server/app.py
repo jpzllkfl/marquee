@@ -24,6 +24,7 @@ maintenance.apply_pending_restore(config.DATA_DIR)   # a backup the owner asked 
 import catalog   # Megaplex's own library index (phase A1) — additive, storage only
 import playlog   # Marquee's own record of what was watched, and for how long
 import showscan  # episodes on disk that Plex never listed
+import homevideos  # a library of videos that are not matched to anything (family videos, recordings)
 import socket
 import maintenance  # backups, database tidy-up, log reading
 import libmanager  # drives and folders for the library manager
@@ -100,10 +101,159 @@ def _enc_works(name, args):
         return False
 
 
+# ---- Linux (and so Docker): which graphics card, if any ------------------------------------
+# Windows keeps the short list in _pick_encoder exactly as it was. On Linux a card is reached
+# in one of two ways: NVIDIA through its own driver (in Docker: the NVIDIA Container Toolkit),
+# Intel and AMD through /dev/dri. Intel is tried as Quick Sync first; Intel and AMD then as
+# VA-API, which needs its own ffmpeg arguments (the picture is handed to the card with
+# "format=nv12,hwupload"). Each one is tried by really encoding a second of test picture.
+_LINUX = sys.platform.startswith("linux")
+_X264 = ("libx264", ["-preset", "veryfast", "-crf", "21"])
+VAAPI_DEV = None                # the /dev/dri node h264_vaapi encodes on
+_VAAPI_UP = "format=nv12,hwupload"
+_hw_refused = set()             # titles a working card could not convert: the processor does those
+_hw_run = set()                 # titles the card failed since it last made a piece
+_hw_rechecked = [0.0]
+_hw_reads = {"ok": False, "bad": set()}   # Intel/AMD: whether reading a file on the card has ever worked here
+_pick_lock = threading.Lock()
+_pick_last = [0.0, None]        # when the cards were last tried, and what came of it
+
+
+def _enc_try(name, args, pre=(), vf=None, timeout=15):
+    """(worked, why not) for one encoder. A second of test picture is encoded the way pieces
+    for a player are (MPEG-TS) and then read back: a driver can report success and still write
+    a stream nothing can play, and that must not be chosen."""
+    cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", *pre,
+           "-f", "lavfi", "-i", "testsrc=size=1280x720:rate=12", "-t", "1",
+           *(["-vf", vf] if vf else []), "-c:v", name, *args, "-g", "48", "-f", "mpegts", "pipe:1"]
+    try:
+        r = subprocess.run(cmd, capture_output=True, timeout=timeout)
+        if r.returncode != 0:
+            lines = [ln.strip() for ln in r.stderr.decode(errors="ignore").splitlines() if ln.strip()]
+            return False, (lines[0] if lines else f"ffmpeg exit {r.returncode}")[:200]
+        back = subprocess.run([FFPROBE, "-v", "error", "-f", "mpegts", "-i", "pipe:0", "-select_streams", "v:0",
+                               "-count_frames", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0"],
+                              input=r.stdout, capture_output=True, timeout=timeout)
+        got = re.findall(r"^\d+", back.stdout.decode(errors="ignore"), re.M)
+        n = int(got[0]) if got else 0
+        if n >= 10:
+            return True, ""
+        return False, f"it encoded, but only {n} of 12 pictures could be read back"
+    except subprocess.TimeoutExpired:
+        return False, f"no answer in {timeout} seconds"
+    except Exception as ex:
+        return False, f"{type(ex).__name__}: {str(ex)[:160]}"
+
+
+def _render_nodes():
+    """The graphics cards this machine or container can reach through /dev/dri."""
+    forced = os.environ.get("MEGAPLEX_VAAPI_DEVICE")
+    if forced:
+        return [forced]
+    try:
+        return sorted(os.path.join("/dev/dri", n) for n in os.listdir("/dev/dri") if n.startswith("renderD"))
+    except OSError:
+        return []
+
+
+def _pick_encoder_linux():
+    """The first graphics-card encoder that really encodes here, or None. Two parts of the
+    server asking at the same moment share one answer."""
+    with _pick_lock:
+        if time.time() - _pick_last[0] > 5:
+            _pick_last[1] = _try_cards()
+            _pick_last[0] = time.time()
+        return _pick_last[1]
+
+
+def _try_cards():
+    """Try each kind of card in turn. Says in the log what was tried and why each one was
+    passed over, so an owner can see why a card was not used."""
+    global VAAPI_DEV
+    t0 = time.time()
+    tried = []
+
+    def attempt(label, name, args, **kw):
+        ok, why = _enc_try(name, args, **kw)
+        if not ok:
+            tried.append(f"{label}: {why}")
+        return ok
+
+    def done(label, got):
+        for line in tried:
+            print(f"[transcode] not used - {line}", flush=True)
+        print(f"[transcode] {label} (checked in {time.time() - t0:.1f}s)", flush=True)
+        return got
+
+    args = ["-preset", "p4", "-rc", "vbr", "-cq", "21", "-b:v", "0"]
+    if attempt("NVIDIA (h264_nvenc)", "h264_nvenc", args):
+        return done("NVIDIA card found", ("h264_nvenc", args))
+    nodes = _render_nodes()
+    if not nodes:
+        tried.append("Intel/AMD (Quick Sync, VA-API): no /dev/dri/renderD* in this machine or container")
+        return done("no usable graphics card", None)
+    if not os.environ.get("MEGAPLEX_VAAPI_DEVICE"):
+        args = ["-global_quality", "23", "-preset", "veryfast"]
+        if attempt("Intel Quick Sync (h264_qsv)", "h264_qsv", args):
+            return done("Intel Quick Sync found", ("h264_qsv", args))
+    for dev in nodes:
+        # with a ceiling on the bitrate where the driver can do it, else at a fixed quality
+        for mode, args, probe in (("VBR", ["-rc_mode", "VBR"], ["-b:v", "2000k", "-maxrate", "2500k"]),
+                                  ("CQP", ["-rc_mode", "CQP", "-qp", "23"], [])):
+            if attempt(f"VA-API (h264_vaapi, {mode}) on {dev}", "h264_vaapi", args + probe,
+                       pre=["-vaapi_device", dev], vf=_VAAPI_UP):
+                VAAPI_DEV = dev
+                return done(f"Intel/AMD card found through VA-API on {dev}", ("h264_vaapi", args))
+    return done("no usable graphics card", None)
+
+
+def _vaapi_rate(vargs, target_k, max_k):
+    """Bitrate arguments for h264_vaapi: a target and a ceiling in VBR, nothing at a fixed quality."""
+    if "VBR" not in vargs:
+        return []
+    return ["-b:v", f"{int(target_k)}k", "-maxrate", f"{int(max_k)}k", "-bufsize", f"{int(max_k) * 2}k"]
+
+
+def _hw_missed(rk):
+    """Linux: the card failed a piece of this title and the processor then made it. The title
+    stays on the processor. The card is also tried again with the test picture (at most once a
+    minute): a card that has gone away, as happens to a container after a driver update on the
+    host, stops being asked for every piece. So does a card that passes the test but then
+    fails three titles running: the processor takes over until a restart or a saved setting."""
+    global VENC, VENC_ARGS
+    _hw_refused.add(rk)
+    _hw_run.add(rk)
+    if len(_hw_run) >= 3 and VENC not in (None, _X264[0]):
+        was, VENC, VENC_ARGS = VENC, _X264[0], _X264[1]
+        _hw_run.clear()
+        print(f"[transcode] {was} failed three titles running: using encoder: {VENC}", flush=True)
+        _speed_log(f"transcode: {was} failed three titles running, now using {VENC}")
+        return
+    if time.time() - _hw_rechecked[0] < 60:
+        return
+    _hw_rechecked[0] = time.time()
+    was = VENC
+    got = _pick_encoder()
+    if got[0] != was:
+        VENC, VENC_ARGS = got
+        _hw_refused.clear()
+        print(f"[transcode] {was} stopped working: using encoder: {got[0]}", flush=True)
+        _speed_log(f"transcode: {was} stopped working, now using {got[0]}")
+
+
+def _encoder_label(name):
+    """What is converting video, in words for the Settings page."""
+    return {"h264_nvenc": "NVIDIA graphics card", "h264_qsv": "Intel graphics (Quick Sync)",
+            "h264_amf": "AMD graphics card", "h264_vaapi": "Intel or AMD graphics card (VA-API)",
+            }.get(name, "The processor")
+
+
 # Pick the fastest H.264 encoder that ACTUALLY runs on this box (QSV/NVENC > x264).
 # Respects the "Hardware transcoding" setting — "off" forces software (libx264).
 def _pick_encoder():
     if config.get("hw_transcode") != "off":
+        if _LINUX:
+            return _pick_encoder_linux() or _X264
         for name, args in (
             ("h264_nvenc", ["-preset", "p4", "-rc", "vbr", "-cq", "21", "-b:v", "0"]),
             ("h264_qsv", ["-global_quality", "23", "-preset", "veryfast"]),
@@ -1680,7 +1830,7 @@ def _own_img_url(rk, t):
     k = str(rk)
     row = (catalog.get(k) if k.startswith("fs-") else catalog.get_collection(k)) or {}
     if row.get("kind") == "episode" and t in ("thumb", "poster", "epstill"):
-        url = row.get("still") or row.get("art")             # an episode's own picture is its still
+        url = _ep_still(row) or row.get("art")               # an episode's own picture is its still
     elif t in ("art", "artmed", "still", "epstill"):
         url = _art_for(k, row.get("art"))
     else:
@@ -1713,7 +1863,7 @@ def _img_url(rk, t):
                 ovr = _st.get("logo")                      # … falling back to the detail logo override
         else:
             ovr = _st.get("logo")                          # user-chosen logo override
-        if ovr == "__none__":
+        if ovr == "__none__" or (not ovr and homevideos.is_id(rk)):   # a home video has a logo only when one was chosen
             return None, "none"
         ext_logo = ovr
         _m = re.match(r"tmdb-(movie|tv)-(\d+)$", str(rk))  # an unowned (trending) title
@@ -2153,7 +2303,8 @@ def library(kind, sort="added", genre="", start=0, size=60, unwatched=False):
     # Serve the browse grid straight from the local catalog (instant, Plex-independent),
     # genre filter included. Only falls through to a live Plex read if the catalog is empty.
     try:
-        if catalog.count() > 0:
+        # (a random pick with Plex is read live from Plex below, as it always has been)
+        if catalog.count() > 0 and not (sort == "random" and TOKEN):
             items = _scope_items(_lib_rows(tuple(k for k, _ in secs)))
             if genre:
                 gl = genre.lower()
@@ -2174,7 +2325,7 @@ def library(kind, sort="added", genre="", start=0, size=60, unwatched=False):
                 items.sort(key=_sort_key(sort))
             # filtering for what you HAVEN'T seen lists every title — a collection card would
             # hide which of its films are the unwatched ones
-            if config.get("collapse_collections") and not unwatched:
+            if config.get("collapse_collections") and not unwatched and sort != "random":
                 items = _collapse_into_collections(items, set(k for k, _ in secs))
             return {"items": items[start:start + size], "total": len(items), "kind": kind}
     except Exception:
@@ -2203,9 +2354,8 @@ def library(kind, sort="added", genre="", start=0, size=60, unwatched=False):
             total = int(r.get("totalSize") or r.get("size") or 0)
         items += [norm(e, k2) for e in r if e.tag == tag]
     if not single:
-        if sort == "random":
-            import random
-            random.shuffle(items)
+        if sort == "random":                         # (an "import random" here made the name local to the whole
+            random.shuffle(items)                    # function, so the shuffle above failed and no Plex meant no titles)
         else:
             items.sort(key=_sort_key(sort))
         total = len(items)
@@ -2529,7 +2679,7 @@ def _live_pool_build(chan):
         else:
             rows = catalog.all_items("movie")
         for r in rows:
-            if r.get("kind") == "movie" and (r.get("duration") or 0) > 0:
+            if r.get("kind") == "movie" and (r.get("duration") or 0) > 0 and not homevideos.is_id(r["rk"]):
                 it = _cat_item(r)
                 progs.append({"rk": str(r["rk"]), "title": r["title"], "dur": int(r["duration"]),
                               "art": it["art"], "poster": it["poster"], "year": r.get("year")})
@@ -2655,10 +2805,15 @@ def _apply_config():
     """Re-read config into the module globals so Settings changes apply live
     (PORT is the only one that still needs a restart)."""
     global PLEX, TOKEN, TMDB_KEY, FANART_KEY, KINDS, _SYNC_ART_TO_PLEX
+    art_keys = (TMDB_KEY, FANART_KEY)
     PLEX = config.get("plex_url")
     TOKEN = config.get("plex_token")
     TMDB_KEY = config.get("tmdb_key")
     FANART_KEY = config.get("fanart_key")
+    if (TMDB_KEY, FANART_KEY) != art_keys:   # an artwork key was added or changed: each title's
+        with _lock:                          # logo is picked again, not kept until the next restart
+            for k in [k for k in _cache if isinstance(k, str) and k.startswith("autologo:")]:
+                _cache.pop(k, None)
     KINDS = config.kinds()
     _SYNC_ART_TO_PLEX = config.get("sync_art_to_plex")
     global VENC, VENC_ARGS
@@ -2748,7 +2903,16 @@ def settings_save(patch):
         was_empty = catalog.count() == 0
     except Exception:
         pass
-    config.update(patch or {})
+    patch = dict(patch or {})
+    if isinstance(patch.get("sections"), dict):
+        # the Settings page only knows the built-in libraries: a library added here keeps its
+        # place when that page is saved (removing one goes through library_delete)
+        secs = dict(patch["sections"])
+        for k, v in (config.get("sections") or {}).items():
+            if k not in secs and k not in _LIB_NAMES and k != "kids":
+                secs[k] = v
+        patch["sections"] = secs
+    config.update(patch)
     _apply_config()
     if config.get("disks_always_awake"):           # just switched on: start reading the disks now
         _wake_disks()
@@ -2791,6 +2955,8 @@ def server_status():
         "imgcache": _brief("st:imgcache", 300, _imgcache_stats),
         "encoder": venc,
         "hardware": venc != "libx264",
+        "encoder_name": _encoder_label(venc),
+        "hw_setting": "off" if config.get("hw_transcode") == "off" else "auto",
         "profiles": len(load_profiles()),
         "import": _IMPORT,
         "warm": {"running": _WARM["running"], "done": _WARM["done"], "total": _WARM["total"]},
@@ -4396,7 +4562,7 @@ def _fs_recent_episodes(limit=60):
                     "sub": (f"S{sn}E{en}" if sn and en else "New episode") + (f" · {ept}" if ept else ""),
                     "epTitle": ept, "season": sn, "episode": en,
                     "air": e.get("air") or "", "addedAt": int(e.get("added_at") or 0),
-                    "art": _bust(srow.get("art")), "still": e.get("still"),
+                    "art": _bust(srow.get("art")), "still": _ep_still(e),
                     "poster": _bust(srow.get("poster")),
                     "rating": None, "contentRating": None, "summary": e.get("summary") or "",
                     "genres": [], "duration": int(e.get("duration") or 0), "logo": None, "progress": 0})
@@ -5649,6 +5815,8 @@ def _build_library_home_body(kind, profile=None):
     secs = KINDS.get(kind, [])
     if not secs:
         return {"hero": [], "rows": []}
+    if _lib_is_videos(secs):
+        return _video_library_home(kind, secs, profile)
     seckeys = {k for k, _ in secs}
     mts = {mt for _, mt in secs}
     rows, hero_pool = [], []
@@ -5796,6 +5964,31 @@ def _build_library_home_body(kind, profile=None):
     return {"hero": hero, "rows": rows}
 
 
+def _video_library_home(kind, secs, profile=None):
+    """The landing page of a home-videos library: what you were watching, the newest, then one
+    row per folder. No charts and no rows by rating: nothing in it was looked up anywhere."""
+    seckeys = {k for k, _ in secs}
+    items = _scope_items(_cat_section_items(seckeys, "movie", "addedAt:desc"))
+    rows = []
+    cont = [c for c in (profile_continue(profile) if profile else on_deck()) if _item_section(c) in seckeys]
+    if cont:
+        rows.append({"id": "continue", "title": "Continue Watching", "items": cont[:16], "style": "cine", "kind": "continue"})
+    if items:
+        rows.append({"id": "recent", "title": "Newest", "items": items[:24], "style": "cine"})
+    groups = {}
+    for it in items:
+        for g in it.get("genres") or []:
+            groups.setdefault(g, []).append(it)
+    newest = lambda its: max(x.get("addedAt") or 0 for x in its)
+    for g, its in sorted(groups.items(), key=lambda kv: -newest(kv[1]))[:16]:
+        if len(its) >= 2 and len(its) < len(items):
+            its = sorted(its, key=lambda x: ((x.get("air") or ""), (x.get("title") or "").lower()))
+            rows.append({"id": "g-" + g, "title": g, "items": its[:40], "style": "cine"})
+    hero = [dict(x, logo=None) for x in items if x.get("art")][:5]
+    rows = _apply_layout(rows, profile, kind, secs=secs)
+    return {"hero": hero, "rows": rows}
+
+
 def _fs_crew(tmdb_id):
     """Who directed and wrote a film Marquee indexed itself. Plex is not there to say, so TMDB
     is asked (the same request the cast comes from). Kept for a day; a lookup that failed is
@@ -5877,7 +6070,9 @@ def _fs_detail(rk):
             item["directors"], item["writers"] = crew.get("directors") or [], crew.get("writers") or []
         except Exception:
             pass
-    return item
+    if homevideos.is_id(rk):
+        item["homeVideo"] = True                     # nothing was looked up: no trailer, cast or match
+    return _edits_overlay(rk, item)
 
 
 def _fs_episode_detail(row):
@@ -5888,7 +6083,7 @@ def _fs_episode_detail(row):
         "id": rk, "title": row["title"], "year": row.get("year"), "air": row.get("air") or "",
         "kind": "show", "summary": row.get("summary") or "", "rating": None, "ratings": [],
         "contentRating": row.get("content_rating"), "duration": row.get("duration") or 0,
-        "genres": [], "poster": _bust(row.get("poster")), "art": row.get("still") or _bust(row.get("art")),
+        "genres": [], "poster": _bust(row.get("poster")), "art": _ep_still(row) or _bust(row.get("art")),
         "logo": None, "tagline": "", "cast": [], "directors": [], "writers": [], "studio": None,
         "showRk": row.get("show_rk"), "showTitle": row.get("show_title"),
         "season": row.get("season"), "episode": row.get("episode"),
@@ -5920,7 +6115,7 @@ def _fs_show_detail(row):
                             for x in d.get("cast", [])][:14]
         except Exception:
             pass
-    return item
+    return _edits_overlay(row["rk"], item)
 
 
 def _tmdb_title_detail(tid, typ):
@@ -7565,6 +7760,8 @@ def ensure_segment(rk, i, quality="1080", aidx=0, sidx=None, night=False):
         # while the player was told 4 and 8, so on a thin connection it chose wrongly and stalled.
         vk = next((q["vk"] for q in QUALITIES if q["id"] == quality), 8000)
         cap = ["-maxrate", f"{vk}k", "-bufsize", f"{vk * 2}k"] if venc in ("h264_nvenc", "libx264") else []
+        if venc == "h264_vaapi":
+            cap = _vaapi_rate(vargs, vk * 0.8, vk)
 
         def command(how):
             """how: "gpu" decodes, scales and encodes on the graphics card; "cpu" decodes and
@@ -7575,6 +7772,14 @@ def ensure_segment(rk, i, quality="1080", aidx=0, sidx=None, night=False):
             cut = ["-ss", f"{start:.3f}", "-i", info["file"], "-t", f"{SEG:.3f}"]
             pix = ["-pix_fmt", "yuv420p"]
             tm = ("," + _TONEMAP) if hdr else ""
+            enc, up = [venc, *vargs, *cap], ""
+            if how == "sw":
+                # Linux: the card did not make this piece, so the processor does
+                enc = [_X264[0], *_X264[1], "-maxrate", f"{vk}k", "-bufsize", f"{vk * 2}k"]
+            elif venc == "h264_vaapi":
+                # VA-API takes its pictures on the card: hand them over as the last filter
+                head += ["-vaapi_device", VAAPI_DEV]
+                up, pix = "," + _VAAPI_UP, []
             if how == "gpu":
                 head += ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]
                 # HDR: the card decodes and shrinks it, then the small picture comes back for tone mapping
@@ -7587,12 +7792,12 @@ def ensure_segment(rk, i, quality="1080", aidx=0, sidx=None, night=False):
                     head += ["-hwaccel", "auto"]
                 if sidx is not None:
                     # burn the bitmap subtitle onto the scaled video
-                    fc = f"[0:v]scale=-2:min({h}\\,ih){tm}[v0];[v0][0:s:{sidx}]overlay[v]"
+                    fc = f"[0:v]scale=-2:min({h}\\,ih){tm}[v0];[v0][0:s:{sidx}]overlay{up}[v]"
                     vmap = ["-filter_complex", fc, "-map", "[v]", "-map", f"0:a:{aidx}?"]
                 else:
-                    vmap = ["-vf", f"scale=-2:min({h}\\,ih){tm}", "-map", "0:v:0", "-map", f"0:a:{aidx}?"]
+                    vmap = ["-vf", f"scale=-2:min({h}\\,ih){tm}{up}", "-map", "0:v:0", "-map", f"0:a:{aidx}?"]
             return head + cut + vmap + [
-                "-c:v", venc, *vargs, *cap, *pix, *(_SDR_TAGS if hdr else []), "-g", "48",
+                "-c:v", *enc, *pix, *(_SDR_TAGS if hdr else []), "-g", "48",
                 *aflt, "-c:a", "aac", "-ac", "2", "-b:a", "160k",
                 "-output_ts_offset", f"{start:.3f}", "-muxdelay", "0", "-muxpreload", "0",
                 "-f", "mpegts", tmp,
@@ -7604,12 +7809,38 @@ def ensure_segment(rk, i, quality="1080", aidx=0, sidx=None, night=False):
             ways = ["gpu", "cpu"]
         else:
             ways = ["cpu"]
-        r = None
+        if _LINUX and venc != "libx264":
+            # Linux: whatever the card cannot do, the processor does ("sw"), so a title always
+            # plays. Intel/AMD: "auto" also reads the file on the card, "cpu" only encodes there.
+            if rk in _hw_refused:
+                ways = ["sw"]
+            elif ways == ["auto"]:
+                # reading on the card is given up for good once two titles failed and none worked
+                skip = rk in _gpu_refused or (not _hw_reads["ok"] and len(_hw_reads["bad"]) >= 2)
+                ways = (["cpu"] if skip else ["auto", "cpu"]) + ["sw"]
+            else:
+                ways = ways + ["sw"]
+        r, err_hw = None, ""
         for how in ways:
             r = subprocess.run(command(how), capture_output=True, timeout=120,
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             if r.returncode == 0 and os.path.isfile(tmp) and os.path.getsize(tmp) > 0:
+                if how == "sw" and len(ways) > 1:
+                    _speed_log(f"piece {rk}#{i}: {venc} refused, the processor made it: "
+                               f"{err_hw[-160:]}")
+                    _hw_missed(rk)
+                elif how == "auto" and len(ways) > 1:
+                    _hw_reads["ok"] = True
+                elif how == "cpu" and ways[0] == "auto" and rk not in _hw_reads["bad"]:
+                    _hw_reads["bad"].add(rk)
+                    _speed_log(f"piece {rk}#{i}: the card could not read this file, the processor "
+                               f"reads it and the card encodes: {err_hw[-160:]}")
+                if how != "sw" and _hw_run:
+                    _hw_run.clear()             # the card made a piece: it is not the card
                 break
+            err_hw = r.stderr.decode(errors="ignore").strip() or f"ffmpeg exit {r.returncode}"
+            if how == "auto" and len(ways) > 1:
+                _gpu_refused.add(rk)        # this file is read by the processor from now on
             if how == "gpu":
                 # A file the graphics card cannot decode: use software for it from now on.
                 _gpu_refused.add(rk)
@@ -7631,6 +7862,7 @@ _gpu_refused = set()            # titles whose file the graphics card would not 
 _AHEAD = 3                      # pieces made in advance of the one being asked for
 _ahead_pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="ahead")
 _ahead_queued = set()           # (rk, variant, i) waiting or being made
+_ahead_stopped = set()          # of those, the ones the owner's Stop made unwanted
 _ahead_guard = threading.Lock()
 _ready_last = {}                # (rk, profile) -> when it was last got ready
 _ready_slots = threading.Semaphore(3)
@@ -7662,12 +7894,15 @@ def _make_ahead(rk, first, count, quality="1080", aidx=0, sidx=None, night=False
 
         def job(i=i, key=key):
             try:
+                if key in _ahead_stopped:            # the owner stopped this stream meanwhile
+                    return
                 ensure_segment(rk, i, quality, aidx, sidx, night)
             except Exception as ex:
                 _speed_log(f"ahead {rk}#{i}: {type(ex).__name__}: {str(ex)[:120]}")
             finally:
                 with _ahead_guard:
                     _ahead_queued.discard(key)
+                    _ahead_stopped.discard(key)
         _ahead_pool.submit(job)
 
 
@@ -8026,7 +8261,10 @@ def _crossover_tags(show_title, any_shape=False):
                         if p["kind"] != "episode" or not p.get("show"):
                             continue
                         w = _ntitle(p["show"])
-                        if w == nt or _member_match(w, nt):
+                        # a looser match ("Star Trek" for "Star Trek: Enterprise") only counts when
+                        # this crossover does not name the show exactly somewhere else
+                        if w == nt or (_member_match(w, nt) and not any(
+                                q["kind"] == "episode" and _ntitle(q.get("show") or "") == nt for q in _cx_parts(c))):
                             out.setdefault((p["season"], p["episode"]),
                                            {"name": c.get("name") or "Crossover", "part": i + 1, "of": len(order)})
                     continue
@@ -8055,7 +8293,7 @@ def show_seasons(rk, profile=None):
             _stitle = (catalog.get(str(rk)) or {}).get("title") or ""
         except Exception:
             _stitle = ""
-    xtags = _crossover_tags(_stitle, any_shape=str(rk).startswith("fs-") or not TOKEN)
+    xtags = _crossover_tags(_stitle, any_shape=True)   # the plain reader stopped at the first part written with names
     bys = {}
     for e in leaves:
         if e.tag != "Video":
@@ -8090,7 +8328,7 @@ def show_seasons(rk, profile=None):
                 "id": x["id"], "season": s, "episode": n,
                 "title": x.get("title") or f"Episode {n}", "summary": x.get("summary") or "",
                 "air": x.get("air") or "", "duration": x.get("duration") or 0, "rating": None,
-                "still": x.get("still"), "progress": pct, "watched": x["id"] in seen,
+                "still": _ep_still(x), "progress": pct, "watched": x["id"] in seen,
                 "crossover": xtags.get((s, n)), "scanned": True,
             })
     seasons = []
@@ -8099,6 +8337,10 @@ def show_seasons(rk, profile=None):
         seasons.append({"season": s, "count": len(eps),
                         "watched": sum(1 for e in eps if e["watched"]),
                         "episodes": eps})
+        if extra:
+            _sp = _season_poster(rk, s)              # the owner's poster for this season, when chosen
+            if _sp:
+                seasons[-1]["poster"] = _sp
     return {"seasons": seasons}
 
 
@@ -8754,6 +8996,14 @@ def _off_make(rk, q, job):
             vflt = ["-vf", gv]
             venc_args = ["-c:v", "hevc_nvenc", "-preset", "p5", "-profile:v", "main", "-tag:v", "hvc1",
                          "-b:v", f"{vk}k", "-maxrate", f"{int(vk * 1.6)}k", "-bufsize", f"{vk * 3}k"]
+        elif how == "sw":
+            # Linux: the card did not make it, so the processor does
+            vflt = ["-vf", f"scale=-2:min({h}\\,ih){tm}", "-pix_fmt", "yuv420p"]
+            venc_args = ["-c:v", _X264[0], *_X264[1], "-maxrate", f"{int(vk * 1.6)}k", "-bufsize", f"{vk * 3}k"]
+        elif venc == "h264_vaapi":
+            head += ["-vaapi_device", VAAPI_DEV]
+            vflt = ["-vf", f"scale=-2:min({h}\\,ih){tm},{_VAAPI_UP}"]
+            venc_args = ["-c:v", venc, *vargs, *_vaapi_rate(vargs, vk * 1.3, vk * 1.6)]
         else:
             vflt = ["-vf", f"scale=-2:min({h}\\,ih){tm}", "-pix_fmt", "yuv420p"]
             venc_args = ["-c:v", venc, *vargs, "-maxrate", f"{int(vk * 1.6)}k", "-bufsize", f"{vk * 3}k"]
@@ -8782,12 +9032,16 @@ def _off_make(rk, q, job):
         ways = ["gpu", "cpu"]
     else:
         ways = ["cpu"]
+    if _LINUX and venc != "libx264":
+        ways = ways + ["sw"]            # whatever the card cannot do, the processor does
     last = ""
     for how in ways:
         for with_subs in ([True, False] if subs else [False]):
             job["pct"] = 0
+            # below normal priority on Windows (0x4000); no flag elsewhere, where any flag is an error
             p = subprocess.Popen(command(how, with_subs), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | 0x00004000)  # below normal
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                                 | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))
             for line in p.stdout:
                 ln = line.decode(errors="ignore").strip()
                 if ln.startswith("out_time_us=") or ln.startswith("out_time_ms="):
@@ -9229,6 +9483,18 @@ def filter_prepare_title(rk):
                 scan_profanity(rk)                       # subs exist → just (re)scan them now
             except Exception:
                 pass
+    else:
+        # subtitles cannot be written here (the extra packages are not installed, or it is switched
+        # off): the ones the file already has are still read, and the answer says what happened
+        try:
+            info = probe_media(rk)
+            if any(not s.get("bitmap") for s in (info or {}).get("subs") or []) or os.path.isfile(gen_sub_path(rk)):
+                scan_profanity(rk)
+                out["read"] = True
+            elif not subgen_available():
+                out["need"] = True
+        except Exception:
+            pass
     if vision_enabled() and vision_available() and not data.get("vision_scanned"):
         queue_vision(rk)
         out["vision"] = True
@@ -9905,6 +10171,8 @@ def match_candidates(rk, query=""):
         if not x:
             return {"ok": False, "error": "That folder could not be read.", "items": []}
         return _fs_match_candidates({"kind": "show" if x[0] == "tv" else "movie", "title": x[3]}, query)
+    if homevideos.is_id(rk):
+        return {"ok": False, "error": "A home video is not matched to anything. Use Edit details to describe it.", "items": []}
     if str(rk).startswith("fs-") or not TOKEN:
         row = catalog.get(str(rk))
         if row and str(rk).startswith("fs-"):
@@ -9938,6 +10206,8 @@ def match_apply(rk, guid, name=""):
         return {"ok": False, "error": "no match chosen"}
     if str(rk).startswith("fsx|"):
         return _fsx_match_apply(rk, guid)
+    if homevideos.is_id(rk):
+        return {"ok": False, "error": "A home video is not matched to anything. Use Edit details to describe it."}
     if str(rk).startswith("fs-"):
         row = catalog.get(str(rk))
         if not row or row.get("kind") not in ("movie", "show"):
@@ -10010,7 +10280,7 @@ def _cat_item(row):
         _ssc = _SHOW_STATUS_CACHE.get(str(row["tmdb"]))
         _ssd = _ssc[1] if _ssc else None
     return {
-        "id": row["rk"], "title": _display_title(row["title"]), "year": row.get("year"),
+        "id": row["rk"], "title": row["title"] if _title_as_is(row["rk"]) else _display_title(row["title"]), "year": row.get("year"),
         "tmdb": row.get("tmdb"),           # enables trailers / release status / TMDB recs on owned items
         "air": row.get("air") or "", "kind": row["kind"], "summary": row.get("summary") or "",
         "rating": row.get("rating"), "ratings": (row.get("extra") or {}).get("ratings") or [],
@@ -10022,7 +10292,8 @@ def _cat_item(row):
         "poster": _poster_for(row["rk"], _bust(row.get("poster"))), "art": _art_for(row["rk"], _bust(row.get("art"))),
         # cardArt is the card's own background when the user set one, else None → card uses `art`.
         "cardArt": _card_art_for(row["rk"]),
-        "logo": (None if _logo_hidden else _bust(f"/img?rk={row['rk']}&t=cardlogo")),
+        "logo": (None if _logo_hidden or (not _curated and homevideos.is_id(row["rk"]))
+                 else _bust(f"/img?rk={row['rk']}&t=cardlogo")),
         "logoCurated": _curated,
         "progress": 0, "addedAt": row.get("added_at") or 0,
     }
@@ -10461,7 +10732,7 @@ def universe_episodes(u):
                             "epTitle": e.get("title") or "", "air": e.get("air") or "",
                             "duration": int(e.get("duration") or 0), "rating": None,
                             "poster": srow.get("poster"), "art": srow.get("art"),
-                            "epstill": e.get("still") or srow.get("art")})
+                            "epstill": _ep_still(e) or srow.get("art")})
             continue
         try:
             lv = plex(f"/library/metadata/{sh['id']}/allLeaves")
@@ -10562,7 +10833,9 @@ def universe_episodes(u):
                 # Unique synthetic id per stretch (showRk-sN, plus -pK once a season is cut) so
                 # two seasons of one show don't collide on a shared id and render as a duplicate
                 # row; showRk keeps the link and the art.
-                out.append({**base, "showRk": run["showRk"], "isSeason": True, "epCount": len(part),
+                _sp = _season_poster(run["showRk"], run["season"])    # the owner's poster for this season
+                out.append({**base, **({"poster": _sp} if _sp else {}),
+                            "showRk": run["showRk"], "isSeason": True, "epCount": len(part),
                             "still": f["art"], "wholeSeason": whole,
                             "id": f"{run['showRk']}-s{run['season']}" + ("" if whole else f"-p{k}"),
                             "sub": f"Season {run['season']}",
@@ -11034,7 +11307,7 @@ def universe_crossovers(u):
                     "ratingKey": str(x["id"]), "parentIndex": str(int(x.get("season") or 0)),
                     "index": str(int(x.get("episode") or 0)), "title": x.get("title") or "",
                     "originallyAvailableAt": x.get("air") or "", "duration": str(int(x.get("duration") or 0)),
-                    "fsStill": x.get("still") or _srow.get("art") or "", "fsPoster": _srow.get("poster") or ""})
+                    "fsStill": _ep_still(x) or _srow.get("art") or "", "fsPoster": _srow.get("poster") or ""})
                     for x in catalog.show_episodes(sh["id"])]
             else:
                 lv = plex(f"/library/metadata/{sh['id']}/allLeaves")
@@ -11344,9 +11617,8 @@ def studio_sessions():
         mgx = [s for s in _MGX_NOW.values() if now - (s.get("u") or 0) <= 75]
     for s in mgx:
         rk = s.get("rk")
-        if not rk or rk in seen:
-            continue
-        seen.add(rk)
+        if not rk or rk in seen:                     # one Plex already lists; two people on the
+            continue                                 # same title in Marquee are two streams
         d = s.get("d") or 0
         out.append({
             "id": rk, "sessionId": f"mgx:{s.get('profile') or ''}:{rk}",
@@ -11374,19 +11646,101 @@ def stop_session(sid, reason="Stopped from Marquee"):
         return {"ok": False, "error": str(e)}
 
 
+# The owner stops one of MARQUEE's own streams (Studio, Now Playing). Marquee makes a stream
+# piece by piece as the player asks for it, so there is no long conversion to kill: stopping
+# means that viewer is sent no more of that title for a while, what was queued for it is
+# dropped, and their player is told why on its next progress report (or the moment a piece is
+# refused). Nothing is saved to disk: a stop is over when the server restarts.
+_MGX_STOPPED = {}                # (profile, rk) -> {"t": when, "reason": str, "told": bool}
+_STOP_HOLD = 90                  # seconds that viewer is sent no more of the title
+_STOP_KEEP = 6 * 3600            # a paused or sleeping player still hears about it when it wakes
+
+
+def _stream_stop_note(profile, rk, token=False):
+    """The owner's stop that applies to this viewer and title, or None. token=True is a cast
+    receiver, which carries no profile: any fresh stop of that title applies to it."""
+    if not _MGX_STOPPED:
+        return None
+    rk = str(rk or "")
+    now = time.time()
+    with _lock:
+        if token:
+            e = next((v for (p, r), v in _MGX_STOPPED.items() if r == rk and now - v["t"] <= _STOP_HOLD), None)
+            return e
+        key = (profile or "", rk)
+        e = _MGX_STOPPED.get(key)
+        if not e:
+            return None
+        age = now - e["t"]
+        if age > _STOP_KEEP or (e.get("told") and age > _STOP_HOLD):
+            _MGX_STOPPED.pop(key, None)
+            return None
+        return e
+
+
+def _stream_stop_answer(profile, rk, token=False):
+    """What a refused stream request or a progress report is answered with, or None."""
+    e = _stream_stop_note(profile, rk, token)
+    if not e:
+        return None
+    return {"error": "stopped", "stopped": True, "reason": e.get("reason") or ""}
+
+
+def _stream_stop_told(profile, rk):
+    """That viewer's player has been told. It may begin again once the hold is over."""
+    with _lock:
+        e = _MGX_STOPPED.get((profile or "", str(rk or "")))
+        if e:
+            e["told"] = True
+
+
+def stop_marquee_session(sid, reason=""):
+    """End a stream Marquee itself is serving. sid is "mgx:<profile>:<title id>" as
+    studio_sessions() gives it."""
+    try:
+        profile, rk = str(sid)[4:].rsplit(":", 1)
+    except ValueError:
+        return {"ok": False, "error": "That stream is not known."}
+    if not rk:
+        return {"ok": False, "error": "That stream is not known."}
+    reason = " ".join(str(reason or "").split())[:140]
+    now = time.time()
+    with _lock:
+        live = _MGX_NOW.pop((profile, rk), None)
+        if not live or now - (live.get("u") or 0) > 75:
+            return {"ok": False, "error": "That stream has already ended."}
+        _MGX_STOPPED[(profile, rk)] = {"t": now, "reason": reason, "told": False}
+        for k in [k for k, v in _MGX_STOPPED.items() if now - v["t"] > _STOP_KEEP]:
+            _MGX_STOPPED.pop(k, None)
+        others = any(k[1] == rk for k in _MGX_NOW)   # someone else on the same title keeps theirs
+    if not others:
+        with _ahead_guard:                           # pieces queued ahead of this player: not made
+            for k in [k for k in _ahead_queued if k[0] == rk]:
+                _ahead_stopped.add(k)
+            for k in [k for k in _ready_last if k[0] == rk]:
+                _ready_last.pop(k, None)
+    _speed_log(f"stream stopped by the owner: {rk} ({_profile_name(profile)})")
+    return {"ok": True}
+
+
 # Friendly name + note for drives we know about; everything else is auto-labelled from its
 # volume name. Known-but-unmounted drives (the flaky USB ones) are still listed as offline.
 # They are this household's own, so they live in config.json, not here:
 #   "known_drives": {"E": ["Films", "USB disk"], "C": ["System", "OS · apps"]}
 # (drive letter -> [name, note]; an empty name keeps the drive's own volume name). The first
 # drive named there leads the Storage list. Nothing set = every drive under its own name.
+# A key longer than one letter is the drive's own name instead of its letter, which stays
+# right when a USB drive is handed another letter: {"FILMS2": ["", "USB disk"]}
 def _known_drives():
     out = {}
     kd = config.get("known_drives")
     if isinstance(kd, dict):
         for letter, v in kd.items():
             if isinstance(letter, str) and letter[:1].isalpha() and isinstance(v, (list, tuple)) and len(v) >= 2:
-                out[letter[:1].upper()] = (str(v[0] or ""), str(v[1] or ""))
+                # one letter = that drive letter; anything longer = the drive's own name, which
+                # stays right when Windows hands a USB drive another letter
+                key = letter.upper() if len(letter.strip()) == 1 else "=" + letter.strip().lower()
+                out[key] = (str(v[0] or ""), str(v[1] or ""))
     return out
 
 
@@ -11566,6 +11920,20 @@ def _paths_online(paths):
     return {p: bool(res.get(p)) for p in paths}
 
 
+def _lib_is_videos(secs):
+    """True for a library of videos that are matched to nothing (its section id says so)."""
+    return any(homevideos.is_section(key) for key, _mt in secs or [])
+
+
+def _unmatched_public(x):
+    """One line of a library's "not recognised" list. A file that was left out for a plain
+    reason (too small) carries the reason and cannot be matched."""
+    o = {"id": _fsx_id(x), "name": x.get("name") or x.get("title"), "title": x.get("title"), "year": x.get("year")}
+    if x.get("skip"):
+        o.update(id="skip|%s|%s" % (x.get("sec"), x.get("name")), reason=x["skip"])
+    return o
+
+
 def library_overview():
     """Every library with the folders it reads, how many titles it holds and when it was
     last scanned. This is the one description of a library the whole manager works from."""
@@ -11593,14 +11961,16 @@ def library_overview():
               for k, p, src in folders if k == kind]
         px = next((info[str(key)] for key, _mt in secs if str(key) in info), None)
         libs.append({"kind": kind, "name": names.get(kind) or _LIB_NAMES.get(kind) or kind.title(), "type": typ, "custom": kind not in _LIB_NAMES,
+                     "videos": _lib_is_videos(secs),
                      "titles": sum(per.get((str(key), mt), 0) for key, mt in secs),
                      "folders": fl, "plex": px["title"] if px else None,
                      "lastScan": scans.get(kind)})
         if not TOKEN:                    # on its own library: the folders the last scan could not recognise
-            libs[-1]["unmatched"] = [{"id": _fsx_id(x), "name": x.get("name") or x.get("title"), "title": x.get("title"), "year": x.get("year")}
-                                     for x in unm if any(str(x.get("sec")) == str(key) and (x.get("t") == "tv") == (mt == "show") for key, mt in secs)][:100]
+            mine = [x for x in unm if any(str(x.get("sec")) == str(key) and (x.get("t") == "tv") == (mt == "show") for key, mt in secs)]
+            mine.sort(key=lambda x: bool(x.get("skip")))     # what can be matched first, then what was left out
+            libs[-1]["unmatched"] = [_unmatched_public(x) for x in mine[:100]]
     return {"libraries": libs, "plexConnected": bool(info), "scan": dict(_LIBSCAN),
-            "scannedEpisodes": eps, "sep": os.sep}
+            "scannedEpisodes": eps, "sep": os.sep, "ownLibrary": not TOKEN, "auto": _auto_refresh()}
 
 
 def fs_drives():
@@ -11672,6 +12042,8 @@ def libraries_public():
             continue
         out.append({"kind": kind, "name": _lib_name(kind), "type": _lib_type(kind, secs),
                     "path": _LIB_BUILTIN_PATH.get(kind) or ("/library/" + kind), "custom": kind not in _LIB_NAMES})
+        if _lib_is_videos(secs):
+            out[-1]["videos"] = True
     if TOKEN:
         return {"items": out}
     # A server on its own library: say which built-in libraries have no folder yet, and whether
@@ -11697,6 +12069,9 @@ def library_create(name, typ):
     """A new library of the owner's own (films or series). It gets its own id, never one a
     Plex library uses, and starts empty: add folders to it and they are read at once."""
     name = re.sub(r"\s+", " ", str(name or "")).strip()[:40]
+    video = str(typ) in ("video", "videos")          # videos that are matched to nothing (homevideos.py)
+    if video and TOKEN:
+        return {"ok": False, "error": "That kind of library is only for a server that runs on its own library."}
     typ = "show" if str(typ) in ("show", "tv", "series") else "movie"
     if len(name) < 2:
         return {"ok": False, "error": "Give the library a name."}
@@ -11708,9 +12083,10 @@ def library_create(name, typ):
     while kind in kinds or kind in _LIB_NAMES or kind == "kids":
         kind, n = f"{slug}-{n}", n + 1
     used = {str(k) for secs in kinds.values() for k, _mt in secs}
-    sec, n = "L1", 1
+    pre = "V" if video else "L"                      # V1, V2...: a home-videos library
+    sec, n = pre + "1", 1
     while sec in used:
-        n += 1; sec = f"L{n}"
+        n += 1; sec = f"{pre}{n}"
     sections = dict(config.get("sections") or {})
     sections[kind] = [[sec, typ]]
     names = dict(config.get("library_names") or {})
@@ -11906,6 +12282,546 @@ def library_scan(kind=None, queue=False):
     return {"ok": True, "scan": dict(_LIBSCAN)}
 
 
+# ── Noticing new and removed files without waiting for the timer (servers without Plex) ──
+# A light look at each library folder: the date of the folder itself and of the folders one
+# level down (two levels in a series library, where episodes sit in season folders). A
+# folder's date changes when a file is put in it, taken out of it or renamed, so a new film
+# or episode is seen without reading every file. When something changed and has stopped
+# changing, that one library is read again. The look stands aside while someone is watching,
+# leaves the disks alone while nobody is using Marquee (unless they are kept awake anyway),
+# and never acts on a folder that reads as missing or empty: a drive that dropped off looks
+# exactly like that.
+_FSW = {"base": {}, "pend": {}, "last": 0.0, "took": 0.0, "recount": 0.0, "said": {}, "seen": False}
+_FSW_EVERY = 20                 # seconds between looks while Marquee is in use
+_FSW_SETTLE = 15                # a change must sit still this long before the library is read
+_FSW_IN_USE = 600               # "in use": someone opened a page in the last ten minutes
+_FSW_SKIP = ("@eadir", "#recycle", "$recycle.bin", "lost+found", "system volume information")
+_FS_UNFINISHED = set()          # files a scan left out because they were still arriving
+_SNAP_AT = {"done": 0.0}        # when the timed library pass last finished (0 while it runs)
+
+
+def _scan_wait():
+    """Wait for the next timed pass. The interval is read again every few seconds, so a new
+    one saved in Settings counts from the end of the last pass straight away; the old one
+    is not slept to its end first."""
+    _SNAP_AT["done"] = time.time()
+    while time.time() - _SNAP_AT["done"] < max(5, int(config.get("scan_interval_min") or 30)) * 60:
+        time.sleep(5)
+    _SNAP_AT["done"] = 0.0
+
+
+def _auto_refresh():
+    """How the library keeps itself up to date, for Settings: the timer, when it next runs
+    (None while a pass is running) and whether new files are noticed in between."""
+    every = max(5, int(config.get("scan_interval_min") or 30))
+    done = _SNAP_AT["done"]
+    return {"every": every, "next": int(done + every * 60) if done else None,
+            "watch": (not TOKEN) and config.get("watch_files", True) is not False}
+
+
+def _fs_unfinished(path, quiet=10):
+    """True while a file still looks as if it is being copied in: written to in the last few
+    seconds, held by the program that is writing it (Windows), or given its full size in
+    advance with an end that has not been written yet (only asked of a file that appeared
+    in the last day, so an odd finished file is never left out for good)."""
+    try:
+        st = os.stat(path)
+        now = time.time()
+        if abs(now - st.st_mtime) < quiet:
+            return True
+        with open(path, "rb") as f:
+            if st.st_size > 65536 and now - max(st.st_mtime, st.st_ctime) < 86400:
+                f.seek(-65536, 2)
+                if not f.read(65536).strip(b"\0"):
+                    return True
+    except PermissionError:
+        return os.name == "nt"           # a sharing violation: something is still writing it
+    except OSError:
+        return False
+    return False
+
+
+def _fsw_look(root, shows):
+    """What a library folder looks like right now: ({path: date}, the folders that were not
+    looked into, how many things are in the folder). A folder that was looked into is noted
+    without its date (what is in it is noted instead), and a video file lying directly in
+    one is noted with its size. None when the folder cannot be read or reads as empty."""
+    sig, leaves, top = {}, set(), 0
+
+    def listing(path, deeper):
+        n = 0
+        with os.scandir(path) as it:
+            for e in it:
+                if e.name.startswith(".") or e.name.lower() in _FSW_SKIP:
+                    continue
+                try:
+                    if e.is_dir():
+                        if deeper:
+                            sig[e.path] = 0
+                            try:
+                                listing(e.path, False)
+                            except OSError:
+                                pass
+                        else:
+                            # asked of the folder itself: on Windows the date that comes with
+                            # the listing can lag behind (seen on NTFS: a file removed from a
+                            # folder, or put into a new one, did not show there)
+                            sig[e.path] = os.stat(e.path).st_mtime_ns
+                            leaves.add(e.path)
+                    elif os.path.splitext(e.name)[1].lower() in VIDEO_EXT:
+                        st = e.stat()
+                        sig[e.path] = (st.st_size, st.st_mtime_ns)
+                    else:
+                        continue
+                except OSError:
+                    continue
+                n += 1
+        return n
+
+    try:
+        top = listing(root, shows)
+    except OSError:
+        return None
+    return (sig, leaves, top) if top else None
+
+
+def _fsw_files(paths, cap=20000):
+    """Size and date of every file under the folders that changed: what has to hold still."""
+    out = {}
+    for p in paths:
+        for dp, _dn, fn in (os.walk(p) if os.path.isdir(p) else [(os.path.dirname(p), [], [os.path.basename(p)])]):
+            for f in fn:
+                full = os.path.join(dp, f)
+                try:
+                    st = os.stat(full)
+                except OSError:
+                    continue
+                out[full] = (st.st_size, st.st_mtime_ns)
+                if len(out) >= cap:
+                    return out
+    return out
+
+
+def _fsw_check(root, shows):
+    """One look at one library folder. True when its library should be read again now."""
+    look = _fsw_look(root, shows)
+    if look is None:                                 # away, or reads as empty: nothing is concluded
+        return False
+    sig, leaves, top = look
+    now = time.time()
+    base = _FSW["base"].get(root)
+    if base is None:                                 # first look: this is how it is
+        _FSW["base"][root] = {"sig": sig, "n": top, "t": now}
+        return False
+    if base["t"] < _FSW["recount"]:                  # the timed pass has read everything since
+        base.update(n=top, t=now)
+    if sig == base["sig"]:
+        _FSW["pend"].pop(root, None)
+        return False
+    if base["n"] - top >= 3 and top * 2 < base["n"]:
+        # Most of the folder gone at once is what a disk falling out of a pool looks like.
+        # Nothing is read on the strength of that; the timed pass decides, as it always has.
+        if now - _FSW["said"].get(root, 0) > 3600:
+            _FSW["said"][root] = now
+            print(f"[watch] {root}: {base['n'] - top} of {base['n']} folders are gone at once; left for the timed scan", flush=True)
+        return False
+    changed = [p for p, v in sig.items() if base["sig"].get(p) != v and (p in leaves or isinstance(v, tuple))]
+    files = _fsw_files(changed)
+    pend = _FSW["pend"].get(root)
+    if not pend or pend["sig"] != sig or pend["files"] != files:
+        _FSW["pend"][root] = {"sig": sig, "files": files, "t": now}      # still moving: look again
+        return False
+    if now - pend["t"] < _FSW_SETTLE:
+        return False
+    vids = {f.lower() for f in files if os.path.splitext(f)[1].lower() in VIDEO_EXT}
+    if now - pend["t"] < 600 and any(_fs_unfinished(f, 20) for f in files if f.lower() in vids):
+        return False                                 # a copy that is not finished yet
+    was = base["sig"]
+    _FSW["base"][root] = {"sig": sig, "n": top, "t": now}
+    _FSW["pend"].pop(root, None)
+    if set(sig) != set(was) or any(isinstance(sig[p], tuple) for p in changed):
+        return True                                  # a folder or a film came, went or was renamed
+    # Only the insides of folders changed. A subtitle or a picture written next to a film does
+    # that too, and is no reason to read the library: a video the index does not know, or one
+    # it knows that is no longer there, is.
+    known = {(r.get("file") or "").lower() for r in catalog.all_items()} | catalog.episode_files()
+    if any(v not in known for v in vids):
+        return True
+    under = tuple(p.lower() + s for p in changed for s in ("/", "\\"))
+    return any(k.startswith(under) and k not in vids for k in known if k)
+
+
+def _fsw_baseline():
+    """Note how every library folder looks now, where that is not known yet. Done before the
+    first read of the libraries after a start: whatever is there before this moment is found
+    by that read, and whatever arrives after it differs from what was noted here, so nothing
+    falls between the two (seen on Windows: a film copied in during the first seconds after
+    a start was taken for one that had always been there)."""
+    kinds = dict(_lib_kinds())
+    for kind, root, src in _lib_folders():
+        secs = kinds.get(kind) or []
+        if src == "marquee" and secs and root not in _FSW["base"]:
+            _fsw_check(root, _lib_type(kind, secs) == "show")
+
+
+def _fs_watch_once():
+    """Look at every library folder this server reads itself; start a scan of each library
+    that has changed and settled. Returns the libraries it asked to be read."""
+    kinds = dict(_lib_kinds())
+    scans = catalog.get_meta("lib_scans", {}) or {}
+    now, todo, seen = time.time(), [], set()
+    for kind, root, src in _lib_folders():
+        secs = kinds.get(kind) or []
+        if src != "marquee" or not secs:
+            continue
+        seen.add(root)
+        last = scans.get(kind) or {}
+        if root in _FSW["base"] and now - (last.get("at") or 0) < min(300, max(30, 10 * (last.get("took") or 0))):
+            continue                                 # just read: a long scan is not run back to back
+        if _fsw_check(root, _lib_type(kind, secs) == "show") and kind not in todo:
+            todo.append(kind)
+    for gone in [r for r in _FSW["base"] if r not in seen]:
+        _FSW["base"].pop(gone, None)
+        _FSW["pend"].pop(gone, None)
+    for kind in todo:
+        print(f"[watch] {_lib_name(kind)} changed on disk: reading it", flush=True)
+        library_scan(kind, queue=True)
+    return todo
+
+
+def _fs_watcher():
+    """The loop behind "Notice new files right away" (servers without Plex)."""
+    time.sleep(20)
+    while True:
+        time.sleep(5)
+        try:
+            if TOKEN or config.get("watch_files", True) is False:
+                _FSW["base"].clear()
+                _FSW["pend"].clear()
+                _FSW["seen"] = False
+                time.sleep(25)
+                continue
+            now = time.time()
+            # never more than a twentieth of the time spent looking, however slow the disks are
+            gap = max(_FSW_SETTLE if _FSW["pend"] else _FSW_EVERY, _FSW["took"] * 20)
+            if now - _FSW["last"] < gap or _IMPORT["running"] or _LIBSCAN["running"]:
+                continue
+            if _someone_watching():                  # playback has the disks to itself
+                continue
+            if _FSW["seen"] and not config.get("disks_always_awake") and now - _USER_SEEN["t"] > _FSW_IN_USE:
+                continue                             # nobody about: sleeping disks are left asleep
+            # (The very first look is taken whoever is about, so there is something to compare
+            # with: a film copied in before anyone opened Marquee is then seen at their first
+            # visit, not taken for something that was always there.)
+            _fs_watch_once()
+            _FSW["seen"] = True
+            _FSW["took"] = time.time() - now
+            _FSW["last"] = time.time()
+        except Exception as ex:
+            print(f"[watch] error: {type(ex).__name__}: {str(ex)[:160]}", flush=True)
+            _FSW["last"] = time.time()
+
+
+# ── Deleting a title's files (servers without Plex, and only once the owner allows it) ──
+_SIDECAR_EXT = {".srt", ".ass", ".ssa", ".sub", ".idx", ".vtt", ".smi", ".sup", ".nfo", ".xml", ".txt",
+                ".jpg", ".jpeg", ".png", ".webp", ".tbn", ".bif"}
+_SIDECAR_ART = {"poster", "fanart", "thumb", "banner", "logo", "clearlogo", "clearart", "landscape",
+                "backdrop", "background", "disc", "discart", "keyart", "cover", "folder"}
+
+
+def _may_delete_files():
+    """Deleting is for the owner and for a member given full access, and only after the
+    owner allowed it in Settings. Never a child's profile, a profile with any limit on it,
+    or a guest. The menu row is hidden for everyone else and the server refuses them too."""
+    if TOKEN or not config.get("allow_delete"):
+        return False
+    if getattr(_req, "guest", False) and not getattr(_req, "fullAccess", False):
+        return False
+    p = _cur_prof()
+    kinds, ceil, kid = profile_scope(p)
+    return not kid and kinds is None and ceil is None and not (p or {}).get("blockGenres") \
+        and not screentime.limited(p)
+
+
+def _really_inside(path, root):
+    """True when path is somewhere inside root (never root itself) once every link on the way
+    is followed, so a link that leads out of the library is not followed out of it."""
+    try:
+        a = os.path.normcase(os.path.realpath(path))
+        b = os.path.normcase(os.path.realpath(root)).rstrip("\\/")
+    except (OSError, ValueError):
+        return False
+    return bool(b) and a != b and a.startswith(b + os.sep)
+
+
+def _sidecars(video):
+    """The files that belong to one video: in the same folder, with the same name and another
+    ending ("Name.srt", "Name.en.srt", "Name.nfo"), or a picture named after it in the usual
+    way ("Name-poster.jpg"). A file that fits a video with a longer name beside it belongs
+    to that one."""
+    folder, me = os.path.dirname(video), os.path.basename(video)
+    stem = os.path.splitext(me)[0].lower()
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return []
+
+    def fits(name, s):
+        base = os.path.splitext(name)[0]
+        return base == s or name.startswith(s + ".") or (base.startswith(s + "-") and base[len(s) + 1:] in _SIDECAR_ART)
+
+    others = [os.path.splitext(n)[0].lower() for n in names
+              if n != me and os.path.splitext(n)[1].lower() in VIDEO_EXT]
+    out = []
+    for n in sorted(names):
+        low = n.lower()
+        if os.path.splitext(low)[1] not in _SIDECAR_EXT or not fits(low, stem):
+            continue
+        if any(len(o) > len(stem) and fits(low, o) for o in others):
+            continue
+        if os.path.isfile(os.path.join(folder, n)):
+            out.append(os.path.join(folder, n))
+    return out
+
+
+def _delete_blocked_msg(root):
+    if _IN_DOCKER:
+        return ("Marquee can only read this folder, so it cannot delete from it. To allow deleting, "
+                "mount your media without \":ro\" (for example /path/to/your/media:/media) and start "
+                "the container again.")
+    return ("Marquee is not allowed to change files in %s. Give the account Marquee runs as "
+            "permission to write there." % root)
+
+
+def _left_in(folder, gone):
+    """What would still be in a folder once the things in `gone` are removed."""
+    try:
+        return [n for n in os.listdir(folder) if os.path.normcase(os.path.join(folder, n)) not in gone]
+    except OSError:
+        return None
+
+
+def delete_plan(rk, season=None, episode=None):
+    """Exactly what deleting a film, a whole show, one season or one episode would remove
+    from disk. Nothing is touched here. Only files inside the title's own library folders
+    are ever listed: the video, the files named after it beside it, and a folder only when
+    nothing else would be left in it. A library folder itself is never listed."""
+    rk = str(rk or "")
+    row = catalog.get(rk) if rk.startswith("fs-") else None
+    if not row:
+        return {"ok": False, "error": "That title is not in the library any more."}
+    kind = row.get("kind")
+    out = {"ok": True, "id": rk, "title": row.get("title") or "", "scope": "film", "episodes": 0}
+    show = None
+    if kind == "episode":
+        show = str(row.get("show_rk") or "")
+        e = catalog.get_episode(rk)
+        eps = [e] if e else []
+        out.update(scope="episode", title=row.get("show_title") or out["title"])
+    elif kind == "show":
+        show = rk
+        every = catalog.show_episodes(rk)
+        by = {}
+        for e in every:
+            by.setdefault(int(e["season"]), []).append({"id": e["id"], "episode": e["episode"], "title": e.get("title") or ""})
+        out["seasons"] = [{"season": s, "episodes": by[s]} for s in sorted(by)]
+        if episode:
+            eps = [e for e in every if e["id"] == str(episode)]
+            out["scope"] = "episode"
+        elif season not in (None, ""):
+            try:
+                eps = [e for e in every if int(e["season"]) == int(season)]
+            except (TypeError, ValueError):
+                eps = []
+            out.update(scope="season", season=season)
+        else:
+            eps = every
+            out["scope"] = "show"
+    else:
+        eps = None
+    if eps is not None:
+        if not eps:
+            return {"ok": False, "error": "That is not in the library any more."}
+        videos = [(e["id"], e.get("file") or "") for e in eps]
+        out["episodes"] = len(eps)
+        if out["scope"] == "episode":
+            out["what"] = "Season %s, episode %s: %s" % (eps[0]["season"], eps[0]["episode"], eps[0].get("title") or "")
+    else:
+        videos = [(rk, row.get("file") or "")]
+    sec = str(row.get("section"))                    # (an episode carries its show's library)
+    mine = [k for k, secs in _lib_kinds() if any(str(key) == sec for key, _mt in secs)]
+    roots = [p for k, p, _src in _lib_folders() if k in mine]
+    files, where, up = [], {}, {}
+    for _id, v in videos:
+        root = max((r for r in roots if libmanager.is_within(v, r) and libmanager.key(v) != libmanager.key(r)),
+                   key=len, default=None) if v else None
+        if not root or not _really_inside(v, root):
+            return {"ok": False, "error": "This title's file is not inside one of its library's folders, "
+                                          "so Marquee will not touch it. Remove it in your file manager."}
+        if root not in up:                           # a drive that is away keeps its titles
+            try:
+                up[root] = os.path.isdir(root) and bool(os.listdir(root))
+            except OSError:
+                up[root] = False
+        if not up[root]:
+            return {"ok": False, "error": "The folder this is in cannot be reached right now. Try again when it is back."}
+        if not os.path.isfile(v):
+            continue                                 # already gone from disk: only the listing is tidied
+        for f in [v] + _sidecars(v):
+            if f not in where and _really_inside(f, root):
+                where[f] = root
+                try:
+                    files.append({"path": f, "size": os.path.getsize(f)})
+                except OSError:
+                    files.append({"path": f, "size": 0})
+    # folders that would be left with nothing in them, deepest first
+    gone, folders = {os.path.normcase(f) for f in where}, []
+    for d in sorted({os.path.dirname(f) for f in where}, key=len, reverse=True):
+        root = next(where[f] for f in where if os.path.dirname(f) == d)
+        while _really_inside(d, root) and os.path.normcase(d) not in gone:
+            if _left_in(d, gone) != []:
+                break
+            gone.add(os.path.normcase(d))
+            folders.append(d)
+            d = os.path.dirname(d)
+    out.update(files=files, bytes=sum(f["size"] for f in files), folders=folders)
+    # the title's own folder: say whether it goes or stays
+    if files and out["scope"] in ("film", "show", "season"):
+        first = files[0]["path"]
+        own = os.path.dirname(first)
+        if out["scope"] == "show":
+            rel = os.path.relpath(first, where[first]).replace("\\", "/").split("/")
+            own = os.path.join(where[first], rel[0]) if len(rel) > 1 else where[first]
+        if _really_inside(own, where[first]):
+            left = _left_in(own, gone) or []
+            name = os.path.basename(own)
+            if os.path.normcase(own) in gone:
+                out["folderNote"] = "The folder “%s” is removed too." % name
+            elif left:
+                out["folderNote"] = "The folder “%s” stays: %d other %s in it." % (
+                    name, len(left), "thing is" if len(left) == 1 else "things are")
+    if os.name != "nt":
+        for d in {os.path.dirname(f) for f in where}:
+            if not os.access(d, os.W_OK):
+                out["blocked"] = _delete_blocked_msg(where[next(f for f in where if os.path.dirname(f) == d)])
+                break
+    out["check"] = hashlib.sha1(json.dumps([[f["path"], f["size"]] for f in files] + [[i for i, _v in videos]],
+                                           sort_keys=True).encode("utf-8")).hexdigest()[:16]
+    out["_where"], out["_videos"], out["_show"] = where, videos, show
+    return out
+
+
+def _forget_watch(ids):
+    """Take deleted titles out of every profile's Continue Watching and watched marks."""
+    ids = set(map(str, ids))
+    with _lock:
+        hit = False
+        for prof in _WATCH.values():
+            if not isinstance(prof, dict):
+                continue
+            for k in [k for k, w in prof.items() if k in ids or str((w or {}).get("showRk") or "") in ids]:
+                prof.pop(k, None)
+                hit = True
+        if hit:
+            _save_watch()
+        for k in ids:
+            _cache.pop("brief:" + k, None)
+    try:
+        _fs_watched(None)                            # (loads the record)
+        hit = False
+        for lst in _FS_SEEN["v"].values():
+            keep = [i for i in lst if i not in ids]
+            if len(keep) != len(lst):
+                lst[:] = keep
+                hit = True
+        if hit:
+            catalog.set_meta("fs_watched", _FS_SEEN["v"])
+    except Exception as ex:
+        print("[delete] watched marks:", ex, flush=True)
+
+
+def delete_files(rk, season=None, episode=None, check=""):
+    """Delete what delete_plan listed, after the person confirmed that very list (`check`).
+    The title then leaves the library at once, with its place in Continue Watching."""
+    import errno
+    plan = delete_plan(rk, season, episode)
+    if not plan.get("ok"):
+        return plan
+    if plan.get("blocked"):
+        return {"ok": False, "error": plan["blocked"]}
+    if not check or check != plan["check"]:
+        return {"ok": False, "changed": True, "error": "The files have changed since this list was made. Look at it again."}
+    where, videos, show = plan["_where"], plan["_videos"], plan["_show"]
+    ids = {str(i) for i, _v in videos}
+    now = time.time()
+    with _lock:
+        if any(str(s.get("rk")) in ids and now - (s.get("u") or 0) <= 90 for s in _MGX_NOW.values()):
+            return {"ok": False, "error": "Someone is watching this right now. Try again when they have finished."}
+    done = freed = 0
+    err = None
+    for f in plan["files"]:
+        path = f["path"]
+        try:
+            if not _really_inside(path, where[path]):
+                continue
+            os.remove(path)
+            done += 1
+            freed += f["size"]
+        except FileNotFoundError:
+            pass
+        except OSError as ex:
+            if ex.errno == errno.EROFS or (os.name != "nt" and isinstance(ex, PermissionError)):
+                err = _delete_blocked_msg(where[path])
+            elif isinstance(ex, PermissionError):
+                err = ("Windows would not let Marquee delete %s. It may be open in another program, or the "
+                       "account Marquee runs as may not be allowed to change that folder." % os.path.basename(path))
+            else:
+                err = "%s could not be deleted: %s." % (os.path.basename(path), ex.strerror or type(ex).__name__)
+            break
+    for d in sorted({os.path.dirname(f) for f in where}, key=len, reverse=True):
+        root = next(where[f] for f in where if os.path.dirname(f) == d)
+        while _really_inside(d, root):               # never the library folder itself
+            try:
+                os.rmdir(d)                          # only ever an empty folder
+            except OSError:
+                break
+            d = os.path.dirname(d)
+    # The index follows the disk: whatever is really gone leaves the library now.
+    gone = [i for i, v in videos if not (v and os.path.exists(v))]
+    forget, title_gone = list(gone), False
+    try:
+        if show is None:
+            if gone:
+                catalog.delete(rk)
+                title_gone = True
+        else:
+            catalog.delete_episodes(gone)
+            if str(show).startswith("fs-tv-") and str(show) not in catalog.episode_show_counts():
+                catalog.delete(show)
+                forget.append(str(show))
+                title_gone = True
+            _fs_shows_refresh()
+    except Exception as ex:
+        print("[delete] index:", ex, flush=True)
+    _forget_watch(forget)
+    try:
+        _clear_art_caches(bump=False)
+        with _lock:                                  # pages are built again now, not shown once more as they were
+            for k in [k for k, v in _cache.items() if isinstance(k, str) and not k.startswith(_ART_CACHE_KEEP)
+                      and isinstance(v, dict) and v.get("t") == 0]:
+                _cache.pop(k, None)
+            _cache.pop("dircounts", None)
+        if show is None and gone:
+            build_auto_collections()                 # a film left: its collection may have changed
+    except Exception:
+        pass
+    print(f"[delete] {plan.get('title')}: {done} files, {freed} bytes" + (f" (stopped: {err})" if err else ""), flush=True)
+    out = {"ok": err is None, "removed": done, "freed": freed, "gone": title_gone}
+    if err:
+        out["error"] = err + (" %d %s deleted before that." % (done, "file was" if done == 1 else "files were") if done else "")
+    return out
+
+
 # ── Maintenance and network (Settings) ───────────────────────────────────────
 _MAINT = {"busy": None}
 _LOGS = {"server": "server-stdout.log", "errors": "server-stderr.log", "watchdog": "watchdog.log"}
@@ -11969,8 +12885,30 @@ def _docker_logs_start():
     sys.stderr = _LogCopy(sys.stderr, _log_path("errors"))
 
 
+def _can_restore():
+    """Putting a backup back from Settings needs the server to restart itself. Docker does that
+    for it. Elsewhere the helper that applies updates starts it again (update_runner.py). A
+    Plex-backed Windows server keeps the by-hand way it has always had."""
+    if _IN_DOCKER:
+        return True
+    return (os.name != "nt" or not TOKEN) and os.path.isfile(os.path.join(_SERVER_DIR, "update_runner.py"))
+
+
+def _restart_by_helper():
+    """Start the detached helper that brings the server back once this process has stopped.
+    Raises when it cannot be started (then nothing must be stopped)."""
+    cmd = [sys.executable.replace("pythonw.exe", "python.exe"), "update_runner.py", "--restart", _SERVER_DIR,
+           str(config.get("port") or 3200), str(os.getpid())]
+    if os.name == "nt":
+        subprocess.Popen(cmd, cwd=_SERVER_DIR, creationflags=0x00000008 | 0x00000200)
+    else:                                    # its own session, so it outlives this process
+        subprocess.Popen(cmd, cwd=_SERVER_DIR, start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def maintenance_overview():
-    return {"canRestore": _IN_DOCKER, "restored": maintenance.last_restore(config.DATA_DIR) if _IN_DOCKER else None,
+    return {"canRestore": _can_restore(), "docker": _IN_DOCKER,
+            "restored": maintenance.last_restore(config.DATA_DIR) if _can_restore() else None,
             "logs": ["server", "errors"] if _IN_DOCKER else list(_LOGS),
             "backups": maintenance.list_backups(config.DATA_DIR),
             "folder": maintenance.backup_dir(config.DATA_DIR),
@@ -12004,8 +12942,8 @@ def maintenance_run(what, arg=None):
         if what == "deletebackup":
             return maintenance.delete_backup(config.DATA_DIR, arg)
         if what == "restore":
-            if not _IN_DOCKER:
-                return {"ok": False, "error": "Putting a backup back from here works in Docker only."}
+            if not _can_restore():
+                return {"ok": False, "error": "Putting a backup back from here is not available on this install."}
             if _someone_watching():
                 return {"ok": False, "error": "Someone is watching right now. Try again when nothing is playing."}
             r = maintenance.stage_restore(config.DATA_DIR, arg)
@@ -12016,10 +12954,18 @@ def maintenance_run(what, arg=None):
             while "marquee-" + time.strftime("%Y%m%d-%H%M%S") + ".zip" == r["name"]:
                 time.sleep(0.2)
             maintenance.backup_now(config.DATA_DIR, _SERVER_DIR, 999)
+            if not _IN_DOCKER:
+                # No container to start it again: the helper does, once this process is gone.
+                # If the helper cannot be started, nothing is stopped and nothing is put back.
+                try:
+                    _restart_by_helper()
+                except Exception as e:
+                    maintenance.cancel_restore(config.DATA_DIR)
+                    return {"ok": False, "error": "Marquee could not arrange its own restart, so nothing was changed (%s)." % str(e)[:120]}
 
             def _bye():
                 time.sleep(1.2)
-                os._exit(0)                  # the container starts again and the backup is laid in first
+                os._exit(0)                  # it starts again (the container, or the helper) and the backup is laid in first
             threading.Thread(target=_bye, daemon=True).start()
             return {"ok": True, "restarting": True, "name": r["name"]}
         if what == "cleartranscodes":
@@ -12191,11 +13137,17 @@ def studio_storage():
         return _studio_storage_posix()
     out, present, raw_free = [], [], {}
     _KNOWN_DRIVES = _known_drives()
-    _first = next(iter(_KNOWN_DRIVES), None)
+    _first, _seen_names = next(iter(_KNOWN_DRIVES), None), set()
     for letter in _mounted_drive_letters():
         root = f"{letter}:\\"
-        known = _KNOWN_DRIVES.get(letter)
-        name = (known[0] if known and known[0] else "") or _volume_label(root)
+        _real = _volume_label(root)
+        _by_name = "=" + _real.lower() if _real else ""
+        known = _KNOWN_DRIVES.get(_by_name) or _KNOWN_DRIVES.get(letter)
+        if _by_name in _KNOWN_DRIVES:
+            _seen_names.add(_by_name)
+            if _first == _by_name:
+                _first = letter
+        name = (known[0] if known and known[0] else "") or _real
         label = f"{name} ({letter}:)" if name else f"Drive ({letter}:)"
         note = known[1] if known else ""
         present.append(letter)
@@ -12209,6 +13161,11 @@ def studio_storage():
                         "note": (note + " · offline").lstrip(" ·"), "offline": True})
     # known drives that aren't mounted right now -> still list them, flagged offline
     for letter, (name, note) in _KNOWN_DRIVES.items():
+        if letter.startswith("="):                   # known by its name: offline when no drive carries it
+            if letter not in _seen_names:
+                out.append({"label": name or letter[1:].upper(), "used": 0, "total": 0, "free": 0,
+                            "note": (note + " · offline").lstrip(" ·"), "offline": True})
+            continue
         if letter not in present:
             out.append({"label": f"{name} ({letter}:)" if name else f"Drive ({letter}:)",
                         "used": 0, "total": 0, "free": 0,
@@ -12332,7 +13289,7 @@ def discover_meta(media="movie"):
 
 def discover_browse(media="movie", sort=None, genre=None, year_from=None, year_to=None,
                     rating=None, network=None, company=None, lang=None, keyword=None,
-                    page=1, owned=None):
+                    page=1, owned=None, ceil=None):
     """One page of TMDB's catalogue, filtered, with every card marked owned or not — and
     carrying the state of any request already made for it, so the grid can say 'Requested'
     rather than offering it a second time."""
@@ -12361,6 +13318,15 @@ def discover_browse(media="movie", sort=None, genre=None, year_from=None, year_t
         p.setdefault("vote_count.gte", "150")        # a 10/10 from four people is not a rating
     if "vote_average.desc" in sort:
         p.setdefault("vote_count.gte", "300")
+    if ceil is not None and ceil <= 2:
+        # A child's limit: ask TMDB for what suits it, so a page is not mostly thrown away.
+        # (Each card is still checked afterwards; a teen's or adult's limit only drops cards.)
+        if mt == "movie":
+            p["certification_country"] = "US"
+            p["certification.lte"] = "PG" if ceil == 2 else "G"
+        else:
+            p["with_genres"] = f"{genre},10762" if genre else "10762|10751"     # Kids, Family
+            p["without_genres"] = ",".join(str(g) for g in sorted(_KID_EXCLUDE_GENRES))
     try:
         d = _tmdb_get(f"discover/{mt}?" + urllib.parse.urlencode(p))
     except Exception as e:
@@ -12468,7 +13434,9 @@ def discover():
     Family-scoped profiles see only owned rows (no open TMDB discovery)."""
     allowed_kinds, ceil, _kid = profile_scope()
     scope_key = "|".join(sorted(allowed_kinds)) if allowed_kinds is not None else "all"
-    ckey = "discover:" + scope_key
+    # Kept per set of libraries AND per maturity limit: it used to be kept per set of libraries
+    # only, so a teen's page and the owner's were the same copy, whoever opened it first.
+    ckey = f"discover:{scope_key}:{'x' if ceil is None else ceil}:{','.join(sorted(_blocked_genres()))}"
     with _lock:
         c = _cache.get(ckey)
         if c and time.time() - c["t"] < 600:
@@ -12853,8 +13821,23 @@ def _tmdb_rk_map():
 # ckey -> (base url) for the arr instance a calendar row came from
 _ARR_BASE = {ckey: base for _n, base, _k, ckey in _ARRS}
 wanted.configure(_ARRS, _arr_key, _http_json, _http_post, _http_put)   # Studio Wanted dashboard
+def _autopilot_own_libs():
+    """For the storage autopilot on a server that runs without Plex: each library, whether it
+    holds films or series, whether it is a kids' library (those wait longer before anything
+    is suggested), its section ids and its folders. Plex's own list is used when there is Plex."""
+    out = []
+    for k, secs in _lib_kinds():
+        name = _lib_name(k)
+        out.append({"kind": _lib_type(k, secs), "name": name,
+                    "kids": k in _KID_LIB_KINDS or bool(re.search(r"kid|famil", name, re.I)),
+                    "sections": [str(key) for key, _mt in secs],
+                    "folders": [p for _k, p, _src in _lib_folders(k)]})
+    return out
+
+
 autopilot.configure(plex=plex, folders=_library_folders, arrs=_ARRS, key=_arr_key, get=_http_json, put=_http_put,
-                    universes=load_universes, userdata=_load_userdata)   # Studio Storage autopilot
+                    universes=load_universes, userdata=_load_userdata,
+                    own_libs=_autopilot_own_libs)                        # Studio Storage autopilot
 arrdesk.configure(_ARRS, _arr_key, _http_json, _http_post, _http_put)  # Studio Library manager
 
 
@@ -15653,6 +16636,17 @@ def _manage_only(path):
     return path.startswith(_MANAGE_POST) and path != "/api/studio/request"   # anyone may ask for a title
 
 
+# Reading Studio's answers follows the same rule as seeing the Studio tab. A child's profile shares
+# the household sign-in, so the server refuses these too; what stays open is only what the ordinary
+# screens use (Discover and search, already cut to the profile's limits; its own screen time; Wrapped,
+# which checks for itself).
+_STUDIO_OPEN_GET = ("/api/studio/discover", "/api/studio/discover/genre", "/api/studio/genres",
+                    "/api/studio/search", "/api/studio/tmdb", "/api/studio/screentime", "/api/studio/wrapped")
+
+def _studio_read_denied(handler, path):
+    return path.startswith("/api/studio/") and path not in _STUDIO_OPEN_GET and not _can_studio(handler)
+
+
 # ── Stream tokens — let a cast receiver (Chromecast / AirPlay) fetch the HLS ──
 # stream without the PIN cookie. Signed, time-limited, and scoped to one title, so
 # a leaked URL only grants that one title for a few hours.
@@ -16542,6 +17536,18 @@ def _coll_blocked(cid):
     return bool(members) and all(_rk_blocked(str(m)) for m in members)
 
 
+def _univ_blocked(uid):
+    """A universe with nothing in it that this profile may open."""
+    u = next((x for x in load_universes() if x.get("id") == str(uid)), None)
+    if not u:
+        return False
+    try:
+        members = resolve_universe(u, all_index())
+    except Exception:
+        return False
+    return bool(members) and all(_rk_blocked(str(m["id"])) for m in members)
+
+
 def _drop_blocked(items):
     """Any list of cards, without what a limited profile may not open: a title outside its
     libraries, over its maturity limit or in a blocked genre, and a collection made only of
@@ -16557,11 +17563,13 @@ def _drop_blocked(items):
             iid = str(it.get("id") or "")
             if it.get("missing"):
                 pass
-            elif it.get("kind") == "collection" or it.get("type") == "collection":
+            elif it.get("kind") == "collection" or it.get("type") == "collection" or it.get("isCollection"):
                 if _coll_blocked(iid):
                     continue
-            elif it.get("kind") != "universe" and it.get("type") != "universe" and iid \
-                    and _rk_blocked(str(it.get("showRk") or iid)):
+            elif it.get("kind") == "universe" or it.get("type") == "universe" or it.get("isUniverse"):
+                if _univ_blocked(iid):
+                    continue
+            elif iid and _rk_blocked(str(it.get("showRk") or iid)):
                 continue
         out.append(it)
     return out
@@ -16653,6 +17661,214 @@ def _rk_blocked(rk):
             and _section_kind_map().get(row.get("section")) not in _KID_KINDS:
         return True                                  # unrated, outside a kids library, child's limit
     return ceil is not None and r is not None and r > ceil
+
+
+# ── Discover and Universes for a profile with limits ─────────────────────────
+# Discover shows titles from TMDB, most of them not in the library, so there is no catalog row
+# to judge them by. A title that IS owned is judged like everywhere else (_rk_blocked). For
+# the rest only the age rating can be known: TMDB's US rating, looked up once per title and
+# remembered. Over the limit = not shown. Not rated: shown under a teen or adult limit, not
+# shown under a child's limit (PG and below).
+_CERTS = {}                      # ("movie" | "tv", tmdb id) -> US rating, "" when TMDB has none
+_cert_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="cert")
+
+
+def _tmdb_cert(tid, typ, fetch=True):
+    """The US age rating of a TMDB title; None while it is not known."""
+    key = ("tv" if typ in ("tv", "show") else "movie", str(tid))
+    c = _CERTS.get(key)
+    if c is not None or not fetch or not TMDB_KEY:
+        return c
+    try:
+        if key[0] == "tv":
+            cert = _tv_cert({"content_ratings": _tmdb_get(f"tv/{key[1]}/content_ratings")})
+        else:
+            cert = _movie_releases({"release_dates": _tmdb_get(f"movie/{key[1]}/release_dates")})[1]
+    except Exception:
+        return None                                  # asked again another time
+    if len(_CERTS) > 20000:
+        _CERTS.clear()
+    _CERTS[key] = cert or ""
+    return _CERTS[key]
+
+
+def _cert_over(cert, ceil):
+    """Is a not-owned title with this rating kept from a profile with this limit?"""
+    r = _rating_rank(cert)
+    return ceil <= 2 if r is None else r > ceil
+
+
+def _tmdb_blocked(tid, typ, fetch=True):
+    """One TMDB title (owned or not) that whoever is asking may not be shown."""
+    if not tid or not _limited():
+        return False
+    typ = "tv" if typ in ("tv", "show") else "movie"
+    rk = _tmdb_rk_map().get((typ, str(tid)))
+    if rk:
+        return _rk_blocked(str(rk))
+    ceil = profile_scope()[1]
+    if ceil is None:                                 # library or genre limits say nothing about a title not owned
+        return False
+    return _cert_over(_tmdb_cert(tid, typ, fetch), ceil)
+
+
+def _discover_limit(cards, wait=4.0):
+    """A list of Discover cards as a limited profile may see it. Takes both shapes in use:
+    TMDB cards ({tmdb, type}) and the app's own items ({id, tmdb, tmdbType | kind, missing}).
+    Ratings not known yet are asked for together, for at most `wait` seconds."""
+    if not _limited() or not isinstance(cards, list):
+        return cards
+    ceil = profile_scope()[1]
+    rkmap = _tmdb_rk_map()
+    keep, ask = [], []
+    for c in cards:
+        if not isinstance(c, dict):
+            keep.append(c)
+            continue
+        iid = str(c.get("id") or "")
+        typ = c.get("type") if c.get("type") in ("movie", "tv") else \
+            (c.get("tmdbType") or ("tv" if c.get("kind") == "show" else "movie"))
+        tid = c.get("tmdb")
+        rk = iid if (iid and not c.get("missing") and not iid.startswith("tmdb-")) \
+            else (rkmap.get((typ, str(tid))) if tid else None)
+        if rk:
+            if not _rk_blocked(str(c.get("showRk") or rk)):
+                keep.append(c)
+            continue
+        if ceil is None or not tid:
+            keep.append(c)
+            continue
+        keep.append(c)
+        ask.append((id(c), typ, tid))
+    if not ask:
+        return keep
+    unknown = [(t, i) for _, t, i in ask if _tmdb_cert(i, t, fetch=False) is None]
+    if unknown:
+        futs = [_cert_pool.submit(_tmdb_cert, i, t) for t, i in unknown]
+        try:
+            import concurrent.futures as _cf
+            _cf.wait(futs, timeout=wait)
+        except Exception:
+            pass
+    drop = {cid for cid, t, i in ask if _cert_over(_tmdb_cert(i, t, fetch=False), ceil)}
+    return [c for c in keep if id(c) not in drop]
+
+
+def _limit_sections(d, key="sections"):
+    """A Discover answer for a limited profile: its rows ({sections: [{label, items}]}, empty
+    rows go) and its plain list of cards ({items: [...]})."""
+    if not _limited() or not isinstance(d, dict):
+        return d
+    out = dict(d)
+    if key != "items" and isinstance(d.get(key), list):
+        rows = []
+        for s in d[key]:
+            if isinstance(s, dict) and isinstance(s.get("items"), list):
+                items = _discover_limit(_scope_items(s["items"]))
+                if not items:
+                    continue
+                s = {**s, "items": items}
+            rows.append(s)
+        out[key] = rows
+    if isinstance(d.get("items"), list):
+        out["items"] = _discover_limit(d["items"])
+    return out
+
+
+def _universes_limited(cards):
+    """The Universes wall for a profile with limits: a universe is listed only when it holds
+    something that profile may open, and counted as that profile sees it."""
+    if not _limited():
+        return cards
+    idx = all_index()
+    by_id = {u["id"]: u for u in load_universes()}
+    verdict = {}
+
+    def ok(rk):
+        v = verdict.get(rk)
+        if v is None:
+            v = verdict[rk] = not _rk_blocked(rk)
+        return v
+    out = []
+    for c in cards:
+        u = by_id.get(c.get("id"))
+        try:
+            members = resolve_universe(u, idx) if u else []
+        except Exception:
+            members = []
+        mine = [m for m in members if ok(str(m["id"]))]
+        if members and not mine:
+            continue
+        if len(mine) != len(members):
+            c = {**c, "count": len(mine),
+                 "movieCount": sum(1 for m in mine if m.get("kind") == "movie"),
+                 "showCount": sum(1 for m in mine if m.get("kind") == "show")}
+        out.append(c)
+    return out
+
+
+def _universe_limited(ud, profile=None):
+    """A universe's page for a profile with limits: without the owned titles it may not open.
+    None when nothing owned is left, so the page is refused like a blocked title."""
+    if not _limited() or not isinstance(ud, dict) or not ud:
+        return ud
+    out = dict(ud)
+    had = kept = 0
+    for k in ("items", "episodes"):
+        if isinstance(ud.get(k), list):
+            out[k] = _drop_blocked(ud[k])
+            own = lambda e: isinstance(e, dict) and not e.get("missing") and not e.get("isEvent")
+            had += sum(1 for e in ud[k] if own(e))
+            kept += sum(1 for e in out[k] if own(e))
+    if had and not kept:
+        return None
+    if isinstance(ud.get("grid"), list):
+        grid = []
+        for g in ud["grid"]:
+            if isinstance(g, dict) and isinstance(g.get("items"), list):     # a collection inside the universe
+                inner = _drop_blocked(g["items"])
+                if not inner:
+                    continue
+                g = {**g, "items": inner}
+            elif not _drop_blocked([g]):
+                continue
+            grid.append(g)
+        out["grid"] = grid
+    if isinstance(ud.get("crossovers"), list):
+        out["crossovers"] = [{**c, "parts": _drop_blocked(c["parts"])} if isinstance(c, dict) and isinstance(c.get("parts"), list) else c
+                             for c in ud["crossovers"]]
+    if kept != had:                                  # the totals, as this profile sees them
+        if ud.get("mode") == "episodes":
+            live = [e for e in out.get("episodes") or [] if not e.get("missing") and not e.get("isEvent")]
+            out["count"] = sum(e.get("epCount", 1) for e in live)
+            out["showCount"] = len({e["show"] for e in live if e.get("show")})
+            out["movieCount"] = sum(1 for e in live if e.get("isFilm"))
+            out["totalRuntime"] = sum(e.get("duration", 0) or 0 for e in live)
+            out["upNext"] = universe_upnext(profile, out.get("episodes") or [])
+        else:
+            live = [e for e in out.get("items") or [] if not e.get("missing")]
+            out["count"] = len(live)
+            out["movieCount"] = sum(1 for e in live if e.get("kind") == "movie")
+            out["showCount"] = sum(1 for e in live if e.get("kind") == "show")
+            out["totalRuntime"] = sum(e.get("duration", 0) or 0 for e in live)
+    return out
+
+
+def _theme_blocked(kind, ident):
+    """Theme music is refused for a page whoever is asking may not open."""
+    if not _limited():
+        return False
+    ident = str(ident or "")
+    if kind == "collection":
+        return _coll_blocked(ident)
+    if kind == "universe":
+        return _univ_blocked(ident)
+    m = re.match(r"tmdb-(?:(movie|tv)-)?(\d+)$", ident)
+    if m:
+        return _tmdb_blocked(m.group(2), m.group(1) or "movie", fetch=False)
+    if kind == "item" or not ident.isdigit():        # one of the library's own titles
+        return _rk_blocked(ident)
+    return _tmdb_blocked(ident, kind, fetch=False)   # "movie" | "show" | "tv" with a TMDB number
 
 
 # ── Content filter — profanity muting + scene skips (ClearPlay-style) ────────
@@ -17831,6 +19047,11 @@ def profile_continue(profile):
         # one you finished) — drop only truly-untouched movies and finished items
         if frac >= 0.95 or (frac <= 0.02 and not nextup):
             continue
+        if homevideos.is_id(rk):                # its name and picture as they are now (a new still, a new name)
+            hv = catalog.get(rk)
+            if not hv:
+                continue                        # the file is not there at the moment
+            w = dict(w, title=hv.get("title") or w["title"], year=hv.get("year"), poster=hv.get("poster"), art=hv.get("art"))
         rows.append({"id": rk, "title": w["title"], "sub": w.get("sub"), "kind": w.get("kind", "movie"),
                      "year": w.get("year"), "summary": "", "rating": None, "contentRating": None,
                      "duration": int((w.get("d") or 0) * 1000), "genres": [], "showRk": w.get("showRk"),
@@ -17976,8 +19197,121 @@ def art_browse(scope, q="", start=0, size=24, lib=""):
     return {"items": rows, "total": total}
 
 
+# ── A season's poster and an episode's picture, for shows Marquee indexed itself ──
+# A scan writes each episode's picture again from TMDB, so the owner's choice is not kept in
+# the episode's row: it lives in art-state.json under the show, season and episode numbers
+# (so it also survives a file being renamed) and is laid over the scan's picture when read.
+#   "fs-s:<show id>:<season>"            {"poster": url}
+#   "fs-e:<show id>:<season>:<episode>"  {"still": url}
+# The picker names a season "fs-s:<show id>:<season>" and an episode by its own id.
+def _ep_still(e):
+    """An indexed episode's picture: the owner's choice, else the one the scan gave it."""
+    if not e:
+        return None
+    o = _ART_STATE.get(f"fs-e:{e.get('show_rk')}:{int(e.get('season') or 0)}:{int(e.get('episode') or 0)}")
+    return (o or {}).get("still") or e.get("still")
+
+
+def _season_poster(show_rk, season):
+    """The poster the owner chose for a season, or None."""
+    return (_ART_STATE.get(f"fs-s:{show_rk}:{int(season or 0)}") or {}).get("poster")
+
+
+def _fs_part(ident):
+    """What a season or episode id names: (kind, show row, season, episode, key, slot) or None."""
+    ident = str(ident or "")
+    m = re.match(r"^fs-s:(.+):(\d+)$", ident)
+    if m:
+        srow = catalog.get(m.group(1))
+        if not srow or srow.get("kind") != "show":
+            return None
+        return ("season", srow, int(m.group(2)), None, f"fs-s:{srow['rk']}:{int(m.group(2))}", "poster")
+    if ident.startswith("fs-ep-"):
+        e = catalog.get_episode(ident)
+        srow = catalog.get(str(e["show_rk"])) if e else None
+        if not e or not srow:
+            return None
+        sn, en = int(e.get("season") or 0), int(e.get("episode") or 0)
+        return ("episode", srow, sn, en, f"fs-e:{srow['rk']}:{sn}:{en}", "still")
+    return None
+
+
+def _fs_part_art_options(ident, kind):
+    """The pictures to choose from for a season's poster or an episode's picture: TMDB's own
+    for that season or episode first, then the show's."""
+    part = _fs_part(ident)
+    if not part:
+        return {"items": [], "override": None, "current": None}
+    what, srow, sn, en, skey, slot = part
+    cur = (_ART_STATE.get(skey) or {}).get(slot)
+    tid = srow.get("tmdb")
+    items, seen, auto = [], set(), None
+
+    def add(paths, size):
+        for fp in paths:
+            key = "https://image.tmdb.org/t/p/original" + fp
+            if fp and key not in seen:
+                seen.add(key)
+                items.append({"key": key, "thumb": f"https://image.tmdb.org/t/p/{size}{fp}",
+                              "selected": key == cur, "provider": "tmdb"})
+
+    def best(imgs):
+        imgs = [im for im in imgs or [] if im.get("file_path")]
+        imgs.sort(key=lambda im: (im.get("vote_average") or 0) + (5 if im.get("iso_639_1") is None else 2 if im.get("iso_639_1") == "en" else 0),
+                  reverse=True)
+        return [im["file_path"] for im in imgs[:60]]
+    if tid:
+        try:
+            if what == "season":
+                d = _tmdb_get(f"tv/{tid}/season/{sn}?append_to_response=images&include_image_language=en,null")
+                if d.get("poster_path"):
+                    auto = "https://image.tmdb.org/t/p/w342" + d["poster_path"]
+                    add([d["poster_path"]], "w342")
+                add(best((d.get("images") or {}).get("posters")), "w342")
+                add(best(_tmdb_get(f"tv/{tid}/images?include_image_language=en,null").get("posters")), "w342")
+            else:
+                d = _tmdb_get(f"tv/{tid}/season/{sn}/episode/{en}/images")
+                add(best(d.get("stills")), "w500")
+                add(best(_tmdb_get(f"tv/{tid}/images?include_image_language=en,null").get("backdrops"))[:24], "w500")
+        except Exception:
+            pass
+    if what == "season":
+        current = cur or auto or srow.get("poster")
+    else:
+        current = cur or (catalog.get_episode(str(ident)) or {}).get("still") or srow.get("art")
+    return {"items": items, "override": cur, "current": current}
+
+
+def _fs_part_art_set(ident, kind, key=None, url=None, clear=False):
+    """Keep (or forget) the owner's picture for a season or an episode."""
+    part = _fs_part(ident)
+    if not part:
+        return {"ok": False, "error": "That season or episode is not in the library."}
+    what, srow, sn, en, skey, slot = part
+    val = str(url or key or "").strip()
+    if kind != slot:
+        return {"ok": False, "error": "A season has a poster and an episode has a picture."}
+    if not clear:
+        # a web address, or a picture uploaded to this server: nothing else is kept
+        if not val.startswith(("https://", "http://", "/uploads/")):
+            return {"ok": False, "error": "That is not a link to a picture."}
+        if what == "season" and not any(int(e.get("season") or 0) == sn for e in catalog.show_episodes(str(srow["rk"]))):
+            return {"ok": False, "error": "That season is not in the library."}
+    with _lock:
+        if clear:
+            _ART_STATE.pop(skey, None)
+        else:
+            _ART_STATE[skey] = {slot: val}
+        _save_art_state()
+    # Pages that draw this show's seasons and episodes (universe timelines, rows) are rebuilt.
+    _clear_art_caches(changed=str(srow["rk"]), universe=True)
+    return {"ok": True}
+
+
 def _fs_art_options(rk, kind):
     """Art candidates for a filesystem-scanned title — from fanart.tv + TMDB (no Plex)."""
+    if str(rk).startswith(("fs-s:", "fs-ep-")):
+        return _fs_part_art_options(rk, kind)
     row = catalog.get(rk)
     if not row or not row.get("tmdb"):
         return {"items": [], "override": None, "current": (row or {}).get("poster")}
@@ -17989,6 +19323,8 @@ def _fs_art_options(rk, kind):
         current = cur or row.get("art")
     elif kind == "poster":
         current = cur or row.get("poster")
+    elif kind == "logo" and not cur:
+        current = items[0]["key"] if items else None     # no choice made: the logo it wears now
     else:
         current = cur
     return {"items": items, "override": cur, "current": current}
@@ -17996,6 +19332,8 @@ def _fs_art_options(rk, kind):
 
 def _fs_scan_art(row, kind):
     """The poster or backdrop the folder scan would give this title today (asked of TMDB again)."""
+    if not row.get("tmdb"):                          # a home video: there is nobody to ask
+        return None
     try:
         d = _tmdb_get(f"{'tv' if row.get('kind') == 'show' else 'movie'}/{row['tmdb']}")
         fp = d.get("poster_path" if kind == "poster" else "backdrop_path")
@@ -18130,6 +19468,26 @@ def _item_ids(rk):
         return str(row.get("tmdb") or ""), str(row.get("tvdb") or ""), mt
     tid, mt = _rk_tmdb(rk)
     return (tid or ""), "", ("tv" if mt == "tv" else "movie")
+
+
+def _tvdb_of(tmdb):
+    """A series' TheTVDB number, asked of TMDB once. fanart.tv files series art under it, and a
+    series the folder scan found only carries its TMDB number. Only an answer is remembered."""
+    ck = f"tmdbtvdb:{tmdb}"
+    with _lock:
+        c = _cache.get(ck)
+    if c is not None:
+        return c["v"]
+    try:
+        d = _tmdb_get(f"tv/{int(tmdb)}/external_ids")
+    except Exception:
+        return ""
+    if not isinstance(d, dict) or "tvdb_id" not in d:
+        return ""
+    v = str(d.get("tvdb_id") or "")
+    with _lock:
+        _cache[ck] = {"t": time.time(), "v": v}
+    return v
 
 
 def _fanart_raw(mt, tmdb, tvdb):
@@ -18717,6 +20075,8 @@ def _rich_art_items(id_, kind, cur):
     """Every artwork option for a title — fanart.tv + TMDB, deduped, textless/liked first.
     All direct image URLs; nothing goes through Plex."""
     tid, tvdb, mt = _item_ids(id_)
+    if mt == "tv" and not tvdb and tid and FANART_KEY:
+        tvdb = _tvdb_of(tid)                     # a series found by the folder scan has no TVDB number
     combined = _fanart_art_items(mt, tid, tvdb, kind) + _tmdb_art_items(mt, tid, kind, cur)
     seen, uniq = set(), []
     for c in combined:
@@ -18984,6 +20344,8 @@ def art_set(typ, id_, kind, key=None, url=None, clear=False):
     """Store the chosen artwork in MEGAPLEX (art-state.json) as a direct image URL and serve
     it ourselves — no Plex transcode, so the change is instant and sticks — and also push it
     UP to Plex so the household watching there gets the same art."""
+    if str(id_).startswith(("fs-s:", "fs-ep-")):          # a season's poster, an episode's picture
+        return _fs_part_art_set(id_, kind, key, url, clear)
     if str(id_).startswith("fs-"):
         r = _fs_art_set(id_, kind, key, url, clear)
         if r.get("ok"):
@@ -18991,6 +20353,8 @@ def art_set(typ, id_, kind, key=None, url=None, clear=False):
             # the same as for any other title: this one's picture links move, and pages built
             # before the change are rebuilt behind the scenes (a reset shows on them that way)
             _clear_art_caches(changed=str(id_))
+            if clear and homevideos.is_id(id_):
+                _home_video_fill()                   # back to a picture from the video, if it has none now
         return r
     skey = ("u:" + str(id_)) if typ == "universe" else str(id_)
     val = url or key
@@ -19031,7 +20395,7 @@ def _studio_library_health():
         return (r.get("title") or "?") + (f" ({r['year']})" if r.get("year") else "")
 
     checks = []
-    nomatch = [r for r in items if not (r.get("tmdb") or r.get("imdb") or r.get("tvdb"))]
+    nomatch = [r for r in items if not (r.get("tmdb") or r.get("imdb") or r.get("tvdb")) and not homevideos.is_id(r["rk"])]
     checks.append({"id": "match", "label": "Matched titles", "ok": not nomatch, "count": len(nomatch),
                    "note": "Every title is matched to its film or show." if not nomatch else
                    f"{len(nomatch)} {'title has' if len(nomatch) == 1 else 'titles have'} no match, so details and artwork may be wrong.",
@@ -19174,6 +20538,7 @@ class H(BaseHTTPRequestHandler):
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
         self.end_headers()
         try:
+            _who = current_profile(self)
             with open(path, "rb") as f:
                 f.seek(start)
                 remaining = length
@@ -19183,6 +20548,9 @@ class H(BaseHTTPRequestHandler):
                         break
                     self.wfile.write(chunk)
                     remaining -= len(chunk)
+                    if _MGX_STOPPED and _stream_stop_note(_who, rk):   # stopped by the owner mid-file
+                        self.close_connection = True
+                        break
         except (BrokenPipeError, ConnectionResetError):
             pass
 
@@ -19382,7 +20750,13 @@ class H(BaseHTTPRequestHandler):
             if u.path.startswith("/api/studio/markers/"):    # own Skip Intro / Skip Credits (server/markers.py)
                 return self._send(*markers.handle(u.path, body))
             if u.path.startswith("/api/party/"):             # watch together (server/party.py)
-                return self._send(*party.handle(u.path, body, _cur_prof(), _rk_blocked))
+                _pst, _pbody = party.handle(u.path, body, _cur_prof(), _rk_blocked)
+                # Whoever takes a seat is told which address the room's link is built on (the same
+                # one invite links use), so a room started on this computer still gets a link
+                # that opens for other people.
+                if _pst == 200 and isinstance(_pbody, dict) and u.path in ("/api/party/create", "/api/party/join"):
+                    _pbody = dict(_pbody, address=link_address(self))
+                return self._send(_pst, _pbody)
             if u.path == "/api/join":
                 tok = str(body.get("token", ""))
                 s = share_by_token(tok)
@@ -19406,6 +20780,13 @@ class H(BaseHTTPRequestHandler):
                 return self._send(*screentime.handle(u.path, body, _cur_prof(), _can_studio(self)))
             if u.path == "/api/progress" and _rk_blocked(str(body.get("id", ""))):
                 return self._send(403, {"error": "restricted"})   # nothing is noted for a title this profile may not play
+            if u.path == "/api/progress":                    # the owner stopped this stream: say so, note nothing
+                _stopped = _stream_stop_answer(current_profile(self), str(body.get("id", "")))
+                if _stopped:
+                    _stream_stop_told(current_profile(self), str(body.get("id", "")))
+                    return self._send(200, {"ok": True, **_stopped})
+                if body.get("check"):                        # a player whose stream failed asks only this
+                    return self._send(200, {"ok": True})
             if u.path == "/api/progress" and screentime.limited(_cur_prof()):   # a child with rules: this heartbeat is also the clock
                 report_progress(str(body.get("id", "")), body.get("time", 0), body.get("duration", 0),
                                 body.get("state", "playing"), current_profile(self))
@@ -19452,7 +20833,12 @@ class H(BaseHTTPRequestHandler):
                 cookie, res = sign_out_everywhere()
                 return self._send(200, res, extra=[("Set-Cookie", cookie)] if cookie else None)
             if u.path == "/api/studio/stop":
-                return self._send(200, stop_session(body.get("sessionId")))
+                if not _can_studio(self):
+                    return self._send(403, {"ok": False, "error": "Not allowed."})
+                if str(body.get("sessionId") or "").startswith("mgx:"):      # a stream Marquee itself serves
+                    return self._send(200, stop_marquee_session(body.get("sessionId"), body.get("reason")))
+                return self._send(200, stop_session(body.get("sessionId")) if TOKEN
+                                  else {"ok": False, "error": "That stream is not known."})
             if u.path == "/api/studio/maintenance/run":
                 if not _can_studio(self):
                     return self._send(403, {"ok": False, "error": "Not allowed."})
@@ -19586,8 +20972,18 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, import_plex_watch(current_profile(self)))
             if u.path == "/api/item/refresh":
                 return self._send(200, item_refresh(str(body.get("id", ""))))
+            if u.path == "/api/item/details":                # a title's details, typed in by the owner
+                if not _can_studio(self):
+                    return self._send(403, {"ok": False, "error": "Only the owner can change this."})
+                return self._send(200, title_details_save(str(body.get("id", "")), body))
             if u.path == "/api/item/watched":
                 return self._send(200, item_watched(str(body.get("id", "")), bool(body.get("watched")), current_profile(self)))
+            if u.path == "/api/item/delete":                 # a title's files: the list first, then the deed
+                if not _may_delete_files():
+                    return self._send(403, {"ok": False, "error": "Deleting files is not allowed here."})
+                _del = (str(body.get("id", "")), body.get("season"), body.get("episode"))
+                _res = delete_files(*_del, check=str(body.get("check") or "")) if body.get("confirm") else delete_plan(*_del)
+                return self._send(200, {k: v for k, v in _res.items() if not k.startswith("_")})
             if u.path == "/api/studio/match/apply":
                 return self._send(200, match_apply(str(body.get("rk", "")), body.get("guid", ""), body.get("name", "")))
             if u.path == "/api/studio/universe/create":
@@ -19777,6 +21173,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(401, {"error": "auth required"})
             if _req.guest and not getattr(_req, "fullAccess", False) and _guest_denied(False, u.path):
                 return self._send(403, {"error": "not allowed"})
+            if _studio_read_denied(self, u.path):
+                return self._send(403, {"error": "not allowed"})
             _stg = screentime.gate(u.path, q, _cur_prof())   # screen time: None unless a child is out of time
             if _stg:
                 return self._send(403, _stg, extra=[("Cache-Control", "no-store")])
@@ -19789,6 +21187,12 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/party/poll":                  # watch together: held up to ~20 s
                 return self._send(*party.handle(u.path, {k: v[0] for k, v in q.items()}, _cur_prof(), _rk_blocked),
                                   extra=[("Cache-Control", "no-store")])
+            if _MGX_STOPPED and (u.path.startswith("/hls/") or u.path == "/stream"):
+                # the owner stopped this stream in Studio: no more of it for this viewer for now
+                _srk = u.path[len("/hls/"):].split("/", 1)[0] if u.path.startswith("/hls/") else q.get("id", [""])[0]
+                _stopped = _stream_stop_answer(current_profile(self), _srk, token=bool(q.get("st")) and not _is_authed(self))
+                if _stopped:
+                    return self._send(403, _stopped, extra=[("Cache-Control", "no-store")])
             if u.path.startswith("/hls/"):
                 if _rk_blocked(u.path[len("/hls/"):].split("/", 1)[0]):
                     return self._send(403, {"error": "restricted"})
@@ -19809,6 +21213,8 @@ class H(BaseHTTPRequestHandler):
                     _w = float(q.get("wait", ["0"])[0])
                 except ValueError:
                     _w = 0.0
+                if _theme_blocked(q.get("type", ["movie"])[0], q.get("id", [""])[0]):
+                    return self._send(403, {"error": "restricted"})
                 _th = themes.get(q.get("type", ["movie"])[0], q.get("id", [""])[0], _w, warm=q.get("warm", [""])[0] == "1")
                 if _th.get("key"):
                     _th["url"] = f"/theme/{_th['key']}.mp3?v={_th['v']}&st={_stream_token('theme:' + _th['key'])}"
@@ -19823,6 +21229,8 @@ class H(BaseHTTPRequestHandler):
                     _w = float(q.get("wait", ["0"])[0])
                 except ValueError:
                     _w = 0.0
+                if _rk_blocked(q.get("id", [""])[0]) or _tmdb_blocked(q.get("tmdb", [""])[0], q.get("type", ["movie"])[0]):
+                    return self._send(403, {"error": "restricted"})
                 return self._send(200, trailer_play(q.get("tmdb", [""])[0],
                                                     "tv" if q.get("type", ["movie"])[0] in ("tv", "show") else "movie", _w),
                                   extra=[("Cache-Control", "no-store")])
@@ -19900,6 +21308,8 @@ class H(BaseHTTPRequestHandler):
                     "fullAccess": full,                   # ...but full-access members get the full UI
                     "allowedKinds": sorted(kinds) if kinds is not None else [],   # [] = all
                     "studio": (not kid) and (not guest or full),
+                    "ownLibrary": not TOKEN,              # no Plex: details can be edited here
+                    "canDelete": _may_delete_files(),     # "Delete…" in a title's menu
                     "ratings": PROFILE_RATINGS,
                     "sid": _instance_id(),                # which server this is
                     "lan": _lan_origins(),                # its home-network addresses (see _lan_origins)
@@ -19930,6 +21340,10 @@ class H(BaseHTTPRequestHandler):
                           apple=_hdr_player(self))
                 cinema.prepare(rk, _cur_prof())              # and its pre-roll, when cinema mode is in use
                 return self._send(200, {"ok": True})
+            if u.path == "/api/item/details":               # the Edit details sheet: the owner's to open
+                if not _can_studio(self):
+                    return self._send(403, {"error": "not allowed"})
+                return self._send(200, title_details(q.get("id", [""])[0]), extra=[("Cache-Control", "no-store")])
             if u.path == "/api/item":
                 if _rk_blocked(q.get("id", [""])[0]):
                     return self._send(403, {"error": "restricted"})
@@ -19963,7 +21377,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/person":
                 return self._send(200, person_detail(q.get("name", [""])[0]))
             if u.path == "/api/discover":
-                return self._send(200, discover())
+                return self._send(200, _limit_sections(discover()))
             if u.path == "/api/topcolor":
                 return self._send(200, top_color(q.get("rk", [""])[0]))
             if u.path == "/api/studio/match/search":
@@ -19984,7 +21398,17 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/libraries":
                 return self._send(200, libraries_public(), extra=[("Cache-Control", "no-store")])
             if u.path == "/api/genres":
-                return self._send(200, {"genres": genres_for(q.get("kind", ["movies"])[0])})
+                _gk = q.get("kind", ["movies"])[0]
+                if _lib_is_videos(KINDS.get(_gk)):          # here a genre is a folder's name: only for who may see inside
+                    if not _kind_allowed(_gk):
+                        return self._send(200, {"genres": []})
+                    if _limited():
+                        _gs = set()
+                        for _r in catalog.by_sections([k for k, _ in KINDS.get(_gk, [])]):
+                            if not _rk_blocked(_r["rk"]):
+                                _gs.update((_r.get("extra") or {}).get("genres") or [])
+                        return self._send(200, {"genres": sorted(_gs)})
+                return self._send(200, {"genres": genres_for(_gk)})
             if u.path == "/api/collections":
                 return self._send(200, {"items": _drop_blocked(collections_list(q.get("kind", [""])[0] or None))})
             if u.path == "/api/collection":
@@ -19996,7 +21420,7 @@ class H(BaseHTTPRequestHandler):
                     _cd = {**_cd, "items": _ci, "count": len(_ci)}
                 return self._send(200, _cd)
             if u.path == "/api/universes":
-                return self._send(200, {"items": universes_recent((_cur_prof() or {}).get("id"))})
+                return self._send(200, {"items": _universes_limited(universes_recent((_cur_prof() or {}).get("id")))})
             if u.path == "/api/catalog/stats":
                 return self._send(200, catalog.stats())
             if u.path == "/api/imgcache":
@@ -20006,7 +21430,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/import/status":
                 art_pct = round(100 * _WARM["done"] / _WARM["total"]) if _WARM["total"] else 0
                 return self._send(200, {**_IMPORT, "catalog": catalog.stats(),
-                                        "unmatched": len(catalog.get_meta("fs_unmatched", []) or []) if not TOKEN else 0,
+                                        "unmatched": len([x for x in catalog.get_meta("fs_unmatched", []) or [] if not x.get("skip")]) if not TOKEN else 0,
                                         "art_done": _WARM["done"], "art_total": _WARM["total"], "art_percent": art_pct})
             if u.path == "/api/status":
                 return self._send(200, server_status())
@@ -20022,9 +21446,8 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/universe":
                 _ud = universe_detail(q.get("id", [""])[0], q.get("order", ["release"])[0], current_profile(self))
                 if _limited() and isinstance(_ud, dict):     # a limited profile: only what it may open
-                    _ud = {**_ud, **{k: _drop_blocked(_ud[k]) for k in ("items", "episodes") if isinstance(_ud.get(k), list)}}
-                    if (_ud.get("items") is not None or _ud.get("episodes") is not None) \
-                            and not _ud.get("items") and not _ud.get("episodes"):
+                    _ud = _universe_limited(_ud, current_profile(self))
+                    if _ud is None:
                         return self._send(403, {"error": "restricted"})
                 return self._send(200, _ud)
             if u.path == "/api/studio/sessions":
@@ -20114,14 +21537,16 @@ class H(BaseHTTPRequestHandler):
                     return self._send(200, fs_drives(), extra=[("Cache-Control", "no-store")])
                 return self._send(200, fs_list(q.get("path", [""])[0]), extra=[("Cache-Control", "no-store")])
             if u.path == "/api/studio/discover":
-                return self._send(200, studio_discover())
+                return self._send(200, _limit_sections(studio_discover()))
             if u.path == "/api/studio/discover/genre":
-                return self._send(200, studio_discover_genre(q.get("media", ["movie"])[0], q.get("genre", [""])[0]))
+                return self._send(200, _limit_sections(studio_discover_genre(q.get("media", ["movie"])[0], q.get("genre", [""])[0]), "items"))
             if u.path == "/api/studio/genres":
                 return self._send(200, studio_genres(q.get("media", ["movie"])[0]))
             if u.path == "/api/studio/search":
-                return self._send(200, {"items": studio_search(q.get("q", [""])[0])})
+                return self._send(200, {"items": _discover_limit(studio_search(q.get("q", [""])[0]))})
             if u.path == "/api/studio/tmdb":
+                if _tmdb_blocked(q.get("id", [""])[0], q.get("type", ["movie"])[0]):
+                    return self._send(403, {"error": "restricted"})
                 return self._send(200, studio_tmdb_detail(q.get("id", [""])[0], q.get("type", ["movie"])[0]))
             if u.path == "/api/studio/health":
                 return self._send(200, studio_library_health())
@@ -20131,21 +21556,29 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, discover_meta(q.get("media", ["movie"])[0]))
             if u.path == "/api/discover/browse":     # one filtered page of TMDB
                 g = lambda k: (q.get(k, [None])[0] or None)
-                return self._send(200, discover_browse(
+                return self._send(200, _limit_sections(discover_browse(
                     media=q.get("media", ["movie"])[0], sort=g("sort"), genre=g("genre"),
                     year_from=g("from"), year_to=g("to"), rating=g("rating"),
                     network=g("network"), company=g("company"), lang=g("lang"),
-                    keyword=g("keyword"), page=g("page") or 1, owned=g("owned")))
+                    keyword=g("keyword"), page=g("page") or 1, owned=g("owned"),
+                    ceil=profile_scope()[1]), "items"))
             if u.path == "/api/discover/gaps":       # the big titles this library lacks
-                return self._send(200, gaps.build(
+                _gp = gaps.build(
                     TMDB_KEY, library_movie_tmdb_ids(), library_show_tmdb_ids(),
-                    catalog.all_items(), reqstore.latest_for))
+                    catalog.all_items(), reqstore.latest_for)
+                if _limited() and isinstance(_gp, dict) and isinstance(_gp.get("cats"), list):
+                    _gp = {**_gp, "cats": [{**c, "items": _discover_limit(c.get("items") or [], wait=1.5)} for c in _gp["cats"]]}
+                return self._send(200, _gp)
             if u.path == "/api/discover/search":
-                return self._send(200, discover_search(q.get("q", [""])[0],
-                                                       q.get("page", ["1"])[0]))
+                return self._send(200, _limit_sections(discover_search(q.get("q", [""])[0],
+                                                                       q.get("page", ["1"])[0]), "items"))
             if u.path == "/api/discover/title":
-                return self._send(200, discover_title(q.get("tmdb", [""])[0],
-                                                      q.get("type", ["movie"])[0]))
+                if _tmdb_blocked(q.get("tmdb", [""])[0], q.get("type", ["movie"])[0]):
+                    return self._send(403, {"error": "restricted"})
+                _dt = discover_title(q.get("tmdb", [""])[0], q.get("type", ["movie"])[0])
+                if _limited() and isinstance(_dt, dict) and isinstance(_dt.get("similar"), list):
+                    _dt = {**_dt, "similar": _discover_limit(_dt["similar"])}
+                return self._send(200, _dt)
             if u.path == "/api/requests":            # the book: Studio's queue, or "mine"
                 mine = None
                 if q.get("mine", [""])[0] == "1":
@@ -20245,6 +21678,8 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/filter":
                 rk = q.get("id", [""])[0]
                 lvl = q.get("lvl", [None])[0]
+                if _rk_blocked(rk):
+                    return self._send(403, {"error": "restricted"})
                 return self._send(200, filter_api(rk, lvl, _cur_prof()))
             if u.path == "/api/filter/detail":
                 return self._send(200, filter_detail(q.get("id", [""])[0]))
@@ -20280,12 +21715,20 @@ class H(BaseHTTPRequestHandler):
                     return self._send(403, {"error": "restricted"})
                 return self._send(200, {"token": _stream_token(rk), "ttl": _STREAM_TTL})
             if u.path == "/api/trickplay":
+                if _rk_blocked(q.get("id", [""])[0]):
+                    return self._send(403, {"error": "restricted"})
                 return self._send(200, trickplay_status(q.get("id", [""])[0]))
             if u.path == "/api/next":
-                nx = None if _rk_blocked(q.get("id", [""])[0]) else next_episode(q.get("id", [""])[0])
+                if _rk_blocked(q.get("id", [""])[0]):
+                    return self._send(403, {"error": "restricted"})
+                nx = next_episode(q.get("id", [""])[0])
                 return self._send(200, nx or {})
             if u.path == "/api/preview":                 # resolve a hero item → a local playable rk
+                if _rk_blocked(q.get("id", [""])[0]):
+                    return self._send(403, {"error": "restricted"})
                 rk = preview_play_id(q.get("id", [""])[0], q.get("kind", [""])[0] or None)
+                if rk and _rk_blocked(str(rk)):          # a collection or universe whose first title is not theirs
+                    rk = None
                 return self._send(200, {"rk": rk})
             if u.path == "/api/seasons":
                 if _rk_blocked(q.get("id", [""])[0]):
@@ -20294,6 +21737,8 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/trailer":                 # lazy YouTube key for hero autoplay previews
                 tm = q.get("tmdb", [""])[0]
                 typ = "tv" if q.get("type", ["movie"])[0] in ("tv", "show") else "movie"
+                if _tmdb_blocked(tm, typ, fetch=False):
+                    return self._send(403, {"error": "restricted"})
                 return self._send(200, {"key": (_title_trailer(int(tm), typ) if tm.isdigit() else None)},
                                   extra=[("Cache-Control", "public, max-age=86400")])
             if u.path == "/api/audiobooks":
@@ -20443,6 +21888,8 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/img":
                 rk = q.get("rk", [""])[0]
                 t = q.get("t", ["thumb"])[0]
+                if homevideos.is_id(rk) and _rk_blocked(rk):    # a home video's picture is a frame of the video itself
+                    return self._send(404, {"error": "image unavailable"})
                 wv = q.get("w", [""])[0]
                 if wv:                                          # display-sized WebP variant
                     accept = (self.headers.get("Accept") or "").lower()
@@ -20581,7 +22028,7 @@ def drive_audit():
     rows = catalog.all_items()
     cat_files, roots = set(), set()
     posix = os.name != "nt"                          # Linux, macOS, Docker: paths like /media/Movies/…
-    lib_dirs = [p for _k, p, _src in _lib_folders()] if posix else []
+    lib_dirs = [p for _k, p, _src in _lib_folders()] if (posix or not TOKEN) else []
     root_of = {}                                     # file -> its library folder (only without drive letters)
     for r in rows:
         f = r.get("file")
@@ -20590,7 +22037,10 @@ def drive_audit():
         cat_files.add(f.lower())
         parts = f.split("\\")
         if len(parts) >= 2 and re.match(r"^[A-Za-z]:$", parts[0]):
-            roots.add(parts[0] + "\\" + parts[1])          # e.g. "P:\Movies"
+            # without Plex: the library folder itself, however deep it sits (D:\Media\Films),
+            # not the first folder on the drive, which would have all of D:\Media counted
+            own = [p for p in lib_dirs if libmanager.is_within(f, p)]
+            roots.add(max(own, key=len) if own else parts[0] + "\\" + parts[1])          # e.g. "P:\Movies"
         elif posix and f.startswith("/"):
             root_of[f] = _posix_root(f, lib_dirs)
             roots.add(root_of[f])
@@ -20772,14 +22222,17 @@ def scan_filesystem(only=None):
     catalog.init()
     # drop any earlier mis-picks (a featurette/sample/stream chosen as the feature)
     for r in catalog.all_items():
-        if str(r["rk"]).startswith("fs-") and r.get("file") and _is_extra(
+        if str(r["rk"]).startswith("fs-") and not homevideos.is_id(r["rk"]) and r.get("file") and _is_extra(
                 r["file"], os.path.basename(r["file"]), (r.get("extra") or {}).get("root") if isinstance(r.get("extra"), dict) else None):
             catalog.delete(r["rk"])
     catfiles = {r["file"].lower() for r in catalog.all_items() if r.get("file")}
     roots = set()
-    for r in catalog.all_items():
+    # (Without Plex only the folders chosen in Settings are read. Working a folder out from
+    # where a file is fits Plex's "P:\Movies\Title" layout; for a library that sits deeper,
+    # such as D:\Media\Films, it gave D:\Media, and every scan then walked all of that.)
+    for r in (catalog.all_items() if TOKEN else []):
         f = r.get("file")
-        if f:
+        if f and not homevideos.is_id(r["rk"]):               # a home video is never a film to look up
             p = f.split("\\")
             if len(p) >= 2 and re.match(r"^[A-Za-z]:$", p[0]):
                 roots.add(p[0] + "\\" + p[1])
@@ -20792,9 +22245,10 @@ def scan_filesystem(only=None):
         path = (mr.get("path") or "").rstrip("/\\")
         secs = _kinds.get(mr.get("kind") or "movies") or [(_K("movies"), "movie")]
         sec_key, mtyp = secs[0]
-        if path and mtyp == "movie" and not any(path == rs[0] for rs in root_specs):
+        if path and mtyp == "movie" and not homevideos.is_section(sec_key) and not any(path == rs[0] for rs in root_specs):
             root_specs.append((path, sec_key, mtyp))
-    added, matched, skipped, unm = 0, [], [], []
+    vroots = [vr for vr, _vs in _home_video_roots()]          # home-videos folders: never read as films
+    added, matched, skipped, unm, small = 0, [], [], [], []
     live_roots = set()
     for root, section, mtyp in root_specs:
         if only and str(section) not in only:
@@ -20810,6 +22264,8 @@ def scan_filesystem(only=None):
         for name in names:
             tdir = os.path.join(root, name)
             vids, indexed = [], False
+            if vroots and any(libmanager.is_within(tdir, v) or libmanager.is_within(v, tdir) for v in vroots):
+                continue
             if os.path.isdir(tdir):
                 label = tdir
                 for dp, _dn, fn in os.walk(tdir):
@@ -20837,6 +22293,9 @@ def scan_filesystem(only=None):
             if not vids or indexed:                           # nothing but extras, or already listed
                 continue
             if max(vids)[0] < 50_000_000:                     # an empty or stub file is not a film
+                if not TOKEN and len(small) < 60:             # said on the Libraries page, with the reason
+                    small.append({"t": "movie", "sec": str(section), "name": os.path.basename(label), "title": os.path.basename(label),
+                                  "year": None, "root": root, "skip": "too small to be a film: " + homevideos.mb(max(vids)[0])})
                 continue
             title, year = _parse_folder(label)
             cand = _tmdb_match(title, year)
@@ -20847,6 +22306,8 @@ def scan_filesystem(only=None):
             main = max(vids)[1]                                # largest video = the feature
             rk = f"fs-{cand['id']}"
             if catalog.get(rk):                                # already indexed by a prior scan
+                continue
+            if not TOKEN and _fs_unfinished(main):             # still being copied in: next time
                 continue
             rd = cand.get("release_date") or ""
             more = _fs_movie_more(cand["id"])
@@ -20920,11 +22381,450 @@ def scan_filesystem(only=None):
                     fields["resolution"] = _res_from_name(os.path.basename(r["file"]))
                 catalog.update_fields(r["rk"], **fields)
                 filled += 1
-    _fs_unmatched_store("movie", only, unm)
+    try:
+        hv_added, hv_gone, hv_small = _scan_home_videos(only)  # the libraries of unmatched videos
+    except Exception as ex:
+        print(f"[catalog] home videos scan error: {str(ex)[:160]}", flush=True)
+        hv_added, hv_gone, hv_small = 0, 0, None
+    added, gone = added + hv_added, gone + hv_gone
+    if hv_small is None:                                      # that scan failed: keep what it said last time
+        hv_small = [x for x in (catalog.get_meta("fs_unmatched", []) or [])
+                    if x.get("t") == "movie" and homevideos.is_section(x.get("sec"))]
+    _fs_unmatched_store("movie", only, unm + small + hv_small)
+    _title_edits_reassert()
     if not only:
         catalog.set_meta("scan", {"at": int(time.time()), "added": added, "removed": gone,
                                   "matched": matched[:100], "skipped": skipped[:60]})
     return {"added": added, "removed": gone, "matched": matched, "skipped": skipped}
+
+
+# ── Home videos: a library of videos that are matched to nothing (homevideos.py) ──────────────
+_HV_FILL = {"running": False, "again": False}
+
+
+def _home_video_roots(only=None):
+    """[(folder, section id)] for every folder of a home-videos library. None with Plex in use."""
+    out = []
+    if TOKEN:
+        return out
+    kinds = config.kinds()
+    for mr in (config.get("media_roots") or []):
+        if not isinstance(mr, dict):
+            continue
+        path = (mr.get("path") or "").rstrip("/\\")
+        secs = kinds.get(mr.get("kind") or "") or []
+        if path and secs and homevideos.is_section(secs[0][0]) and (not only or str(secs[0][0]) in only):
+            out.append((path, str(secs[0][0])))
+    return out
+
+
+def _hv_still_drop(url):
+    """Remove a picture this server took from a video (never one the owner uploaded)."""
+    name = os.path.basename(str(url or ""))
+    if str(url or "").startswith("/uploads/hv-") and name:
+        try:
+            os.remove(os.path.join(UPLOAD_DIR, name))
+        except OSError:
+            pass
+
+
+def _scan_home_videos(only=None):
+    """Read the home-videos libraries. Every video file is a title at once: its name is the
+    file's name, its date the file's, and its folder's name is its first genre, so a folder
+    shows as a group. Nothing is looked up. Returns (added, removed, small); small lists the
+    files left out as too small, for the Libraries page.
+    A title whose file has gone is dropped only while its library folder still holds something:
+    a drive that fell off can look like an empty folder. Its id, the owner's details and its
+    watch history all come back with the file. A file that was renamed or moved inside its
+    library keeps its id too: it is known again by its size and date."""
+    roots = _home_video_roots(only)
+    if not roots:
+        return 0, 0, []
+    have = {str(r["rk"]): r for r in catalog.all_items("movie") if homevideos.is_id(r["rk"])}
+    small, rows, seen, live, removed = [], [], {}, set(), 0
+    by_file = {r.get("file"): rk for rk, r in have.items() if r.get("file")}
+
+    def follow(rk, row, ex):
+        """A known video under a new name or in another folder: its name, date and group follow
+        the file, except what the owner typed. Changes `ex` (the group); returns the fields."""
+        mine, out = (_title_edits().get(rk) or {}).get("set") or {}, {}
+        if "title" not in mine:
+            out.update(title=row["title"], sort_title=row["sort_title"])
+        if "year" not in mine:
+            out.update(year=row["year"], air=row["air"])
+        if "genres" not in mine:
+            ex["genres"] = row["extra"]["genres"]
+        return out
+    for root, sec in roots:
+        try:
+            if not os.path.isdir(root) or not os.listdir(root):
+                continue
+        except OSError:
+            continue
+        live.add(libmanager.key(root))
+        found, tiny = homevideos.walk(root)
+        for rel, size in tiny[:60]:
+            small.append({"t": "movie", "sec": sec, "name": rel.replace("\\", "/"), "title": os.path.basename(rel), "year": None,
+                          "root": root, "skip": "too small to be a video: " + homevideos.mb(size)})
+        # a new file that is still being copied in is left for the next look, like a film or an episode
+        found = [x for x in found if x[0] in by_file or not _fs_unfinished(x[0])]
+        for full, rel, size, mt in found:                     # the ones already known keep their ids first
+            if full in by_file:
+                seen[by_file[full]] = full
+        for full, rel, size, mt in found:
+            rk, n = by_file.get(full) or homevideos.video_id(sec, rel), 0
+            while seen.get(rk, full) != full or (rk in have and rk not in seen and have[rk].get("file") != full
+                                                 and os.path.exists(have[rk].get("file") or "")):
+                n += 1                                        # that id belongs to another file: the same path in
+                rk = homevideos.video_id(sec, rel, salt=f"{os.path.basename(root)}{n}")   # two folders, or one moved away
+            seen[rk] = full
+            sig = f"{size}:{mt}"
+            name = os.path.splitext(os.path.basename(rel))[0]
+            year, air = homevideos.date_of(name, mt)
+            title = homevideos.clean_name(name)
+            group = os.path.basename(os.path.dirname(rel))
+            row = {"rk": rk, "section": sec, "kind": "movie", "title": title, "sort_title": title.lower(),
+                   "year": year, "air": air, "summary": "", "duration": 0, "added_at": mt,
+                   "poster": None, "art": None, "file": full, "drive": full[:2] if full[1:2] == ":" else None,
+                   "container": os.path.splitext(full)[1].lstrip(".").lower() or None,
+                   "extra": {"source": "fs", "homevideo": True, "root": root, "rel": rel, "sig": sig,
+                             "genres": [homevideos.clean_name(group)] if group else []}}
+            old = have.get(rk)
+            if old:
+                ex = dict(old.get("extra") if isinstance(old.get("extra"), dict) else {})
+                if old.get("file") == full and ex.get("sig") == sig:
+                    continue
+                fields = {"file": full, "drive": row["drive"]}
+                if ex.get("rel") != rel:                      # it sits somewhere else now
+                    fields.update(follow(rk, row, ex))
+                if ex.get("sig") != sig:                      # the file itself changed: its length and its
+                    fields["duration"] = 0                    # picture are found again (never the owner's own)
+                    for k in ("poster", "art"):
+                        if str(old.get(k) or "").startswith("/uploads/hv-"):
+                            fields[k] = None
+                    _hv_still_drop(old.get("poster"))
+                    ex.pop("nostill", None)
+                ex.update(sig=sig, root=root, rel=rel)
+                fields["extra"] = json.dumps(ex, ensure_ascii=False)
+                catalog.update_fields(rk, **fields)
+                continue
+            rows.append(row)
+    # Renamed or moved: a new file with the size and date of exactly one that has gone is that title.
+    gone, fresh = {}, {}
+    for rk, r in have.items():
+        if rk not in seen and r.get("file") and not os.path.exists(r["file"]):
+            ex = r.get("extra") if isinstance(r.get("extra"), dict) else {}
+            gone.setdefault((str(r.get("section")), ex.get("sig")), []).append(rk)
+    for row in rows:
+        fresh.setdefault((row["section"], row["extra"]["sig"]), []).append(row)
+    for key, new in fresh.items():
+        if len(new) != 1 or len(gone.get(key) or []) != 1:
+            continue
+        row, rk = new[0], gone[key][0]
+        ex = dict(have[rk].get("extra") if isinstance(have[rk].get("extra"), dict) else {})
+        fields = {"file": row["file"], "drive": row["drive"], "container": row["container"]}
+        fields.update(follow(rk, row, ex))
+        ex.update(root=row["extra"]["root"], rel=row["extra"]["rel"])
+        fields["extra"] = json.dumps(ex, ensure_ascii=False)
+        catalog.update_fields(rk, **fields)
+        seen[rk] = row["file"]
+        rows.remove(row)
+    if rows:
+        catalog.upsert(rows)
+    for rk, r in have.items():
+        if rk in seen or (only and str(r.get("section")) not in only):
+            continue
+        ex = r.get("extra") if isinstance(r.get("extra"), dict) else {}
+        if ex.get("root") and libmanager.key(ex["root"]) in live and r.get("file") and not os.path.exists(r["file"]):
+            catalog.delete(rk)
+            _hv_still_drop(r.get("poster"))
+            removed += 1
+    _home_video_fill()
+    return len(rows), removed, small
+
+
+def _home_video_fill():
+    """Give each home video its length and a picture taken from the video, in the background.
+    One file at a time, and it stands aside while someone is watching."""
+    if _HV_FILL["running"]:
+        _HV_FILL["again"] = True
+        return
+    _HV_FILL.update(running=True, again=False)
+
+    def run():
+        try:
+            while True:
+                _HV_FILL["again"] = False
+                n = 0
+                for r in catalog.all_items("movie"):
+                    if not homevideos.is_id(r["rk"]) or not r.get("file"):
+                        continue
+                    ex = dict(r.get("extra") if isinstance(r.get("extra"), dict) else {})
+                    need_len = not r.get("duration") and ex.get("nolen") != ex.get("sig")
+                    need_pic = not r.get("poster") and ex.get("nostill") != ex.get("sig")
+                    if not (need_len or need_pic):
+                        continue
+                    while _someone_watching():
+                        time.sleep(10)
+                    if not os.path.isfile(r["file"]):
+                        continue
+                    cur = catalog.get(r["rk"]) or {}            # the owner may have chosen a picture meanwhile
+                    fields, dur = {}, r.get("duration") or 0
+                    if need_len:
+                        dur, h = homevideos.probe(FFPROBE, r["file"])
+                        if dur:
+                            fields.update(duration=dur, resolution=homevideos.resolution(h))
+                        else:
+                            ex["nolen"] = ex.get("sig")         # unreadable: not tried again until the file changes
+                    if need_pic and not cur.get("poster"):
+                        os.makedirs(UPLOAD_DIR, exist_ok=True)
+                        name = "hv-" + secrets.token_hex(10) + ".jpg"
+                        if homevideos.still(FFMPEG, r["file"], dur, os.path.join(UPLOAD_DIR, name)):
+                            fields["poster"] = "/uploads/" + name
+                            if not cur.get("art"):
+                                fields["art"] = "/uploads/" + name
+                        else:
+                            ex["nostill"] = ex.get("sig")
+                    if not catalog.get(r["rk"]):                # removed while this was working
+                        _hv_still_drop(fields.get("poster"))
+                        continue
+                    fields["extra"] = json.dumps(ex, ensure_ascii=False)
+                    catalog.update_fields(r["rk"], **fields)
+                    n += 1
+                    if n % 12 == 0:
+                        _clear_art_caches(bump=False)           # the pictures made so far show up
+                if n:
+                    _clear_art_caches(bump=False)
+                if not _HV_FILL["again"]:
+                    break
+        except Exception as ex:
+            print(f"[catalog] home videos: {str(ex)[:160]}", flush=True)
+        finally:
+            _HV_FILL["running"] = False
+    threading.Thread(target=run, daemon=True).start()
+
+
+# ── A title's details, typed in by the owner (a server on its own library) ────────────────────
+# What the owner sets wins over what a scan or Refresh brings, until they press Reset. The
+# values are written into the index row, so every list, search and limit reads them; what the
+# row held before is remembered here, for Reset.  {id: {"set": {field: value}, "was": {field: value}}}
+_EDIT_FIELDS = ("title", "year", "summary", "genres", "content_rating")
+_EDIT_RATINGS = ("G", "PG", "PG-13", "R", "NC-17", "TV-Y", "TV-Y7", "TV-G", "TV-PG", "TV-14", "TV-MA")
+_TITLE_EDITS = {"v": None}
+_title_edits_lock = threading.Lock()
+
+
+def _title_edits():
+    if _TITLE_EDITS["v"] is None:
+        try:
+            _TITLE_EDITS["v"] = catalog.get_meta("title_edits", {}) or {}
+        except Exception:
+            return {}
+    return _TITLE_EDITS["v"]
+
+
+def _title_as_is(rk):
+    """A home video's name, and a title the owner typed, are shown exactly as they are."""
+    rk = str(rk)
+    return rk.startswith("fs-v-") or (not TOKEN and "title" in ((_title_edits().get(rk) or {}).get("set") or ()))
+
+
+def _edit_field(row, f):
+    if f == "genres":
+        ex = row.get("extra") if isinstance(row.get("extra"), dict) else {}
+        return [str(g) for g in (ex.get("genres") or [])]
+    return row.get(f)
+
+
+def _edit_same(f, a, b):
+    """True when two values of a field read the same (spacing and empty/none do not count)."""
+    if f == "genres":
+        return [str(x).strip().lower() for x in (a or [])] == [str(x).strip().lower() for x in (b or [])]
+    if f == "year":
+        return (a or None) == (b or None)
+    return re.sub(r"\s+", " ", str(a or "")).strip() == re.sub(r"\s+", " ", str(b or "")).strip()
+
+
+def _edit_write(rk, row, vals):
+    fields = {}
+    for f, v in vals.items():
+        if f == "genres":
+            ex = dict(row.get("extra") if isinstance(row.get("extra"), dict) else {})
+            ex["genres"] = list(v or [])
+            fields["extra"] = json.dumps(ex, ensure_ascii=False)
+        elif f == "title":
+            fields.update(title=v, sort_title=(v or "").lower())
+        else:
+            fields[f] = v
+    if fields:
+        catalog.update_fields(rk, **fields)
+
+
+def _edits_overlay(rk, item):
+    """A title page fills some details in from TMDB as it is opened: the owner's own win there too."""
+    st = (_title_edits().get(str(rk)) or {}).get("set") or {} if not TOKEN else {}
+    if "genres" in st:
+        item["genres"] = list(st["genres"] or [])
+    if "content_rating" in st:
+        item["contentRating"] = st["content_rating"]
+    if st:
+        item["edited"] = sorted("contentRating" if f == "content_rating" else f for f in st)
+    return item
+
+
+def _edit_row(rk):
+    row = catalog.get(str(rk)) if rk else None
+    if TOKEN:
+        return None, "Plex keeps these details on this server. Change them in Plex."
+    if not row or row.get("kind") not in ("movie", "show") or not str(rk).startswith("fs-"):
+        return None, "Open the film, the series or the video itself to edit its details."
+    return row, None
+
+
+def _edit_public(f):
+    return "contentRating" if f == "content_rating" else f
+
+
+def title_details(rk):
+    """What the Edit details sheet shows: each value as it is now, which ones the owner set,
+    and what each of those goes back to on Reset."""
+    row, err = _edit_row(rk)
+    if err:
+        return {"ok": False, "error": err}
+    e = _title_edits().get(str(rk)) or {}
+    return {"ok": True, "id": str(rk), "kind": row["kind"], "homeVideo": homevideos.is_id(rk),
+            "values": {_edit_public(f): _edit_field(row, f) for f in _EDIT_FIELDS},
+            "edited": sorted(_edit_public(f) for f in (e.get("set") or {})),
+            "was": {_edit_public(f): v for f, v in (e.get("was") or {}).items() if f in (e.get("set") or {})},
+            "ratings": list(_EDIT_RATINGS)}
+
+
+def title_details_save(rk, body):
+    """Save what the owner typed for a title, and/or put fields back ("reset": ["title", ...]
+    or "all"). A field that is sent and differs from what the scan brought becomes the owner's."""
+    rk = str(rk)
+    row, err = _edit_row(rk)
+    if err:
+        return {"ok": False, "error": err}
+    vals = {}
+    if "title" in body:
+        t = re.sub(r"\s+", " ", str(body.get("title") or "")).strip()[:200]
+        if not t:
+            return {"ok": False, "error": "Give it a title."}
+        vals["title"] = t
+    if "year" in body:
+        y = body.get("year")
+        if y in (None, ""):
+            vals["year"] = None
+        else:
+            try:
+                y = int(str(y).strip())
+                if not 1870 <= y <= 2100:
+                    raise ValueError
+            except Exception:
+                return {"ok": False, "error": "The year should be four digits, or left empty."}
+            vals["year"] = y
+    if "summary" in body:
+        vals["summary"] = str(body.get("summary") or "").strip()[:4000]
+    if "genres" in body:
+        g = body.get("genres")
+        if isinstance(g, str):
+            g = g.split(",")
+        out = []
+        for x in (g if isinstance(g, list) else []):
+            x = re.sub(r"\s+", " ", str(x or "")).strip()[:40]
+            if x and x.lower() not in [o.lower() for o in out]:
+                out.append(x)
+        vals["genres"] = out[:12]
+    if "contentRating" in body:
+        c = str(body.get("contentRating") or "").strip().upper()
+        if c and c not in _EDIT_RATINGS:
+            return {"ok": False, "error": "Choose one of the age ratings in the list."}
+        vals["content_rating"] = c or None
+    reset = body.get("reset")
+    reset = list(_EDIT_FIELDS) if reset == "all" else \
+        ["content_rating" if f == "contentRating" else f for f in (reset if isinstance(reset, list) else [])]
+    with _title_edits_lock:
+        edits = _title_edits()
+        e = edits.get(rk) or {}
+        st, was = dict(e.get("set") or {}), dict(e.get("was") or {})
+        write = {}
+        for f in reset:
+            if f in st:
+                write[f] = was.get(f) if f != "genres" else (was.get(f) or [])
+                st.pop(f, None)
+                was.pop(f, None)
+            vals.pop(f, None)
+        for f, v in vals.items():
+            cur = write[f] if f in write else _edit_field(row, f)
+            if f in st:
+                if _edit_same(f, v, was.get(f)):
+                    st.pop(f)                                 # typed back to what it was: no longer the owner's
+                    write[f] = was.pop(f, None) if f != "genres" else (was.pop(f, None) or [])
+                else:
+                    st[f] = v
+                    write[f] = v
+            elif not _edit_same(f, v, cur):
+                was[f] = cur
+                st[f] = v
+                write[f] = v
+        if st:
+            edits[rk] = {"set": st, "was": was}
+        else:
+            edits.pop(rk, None)
+        _TITLE_EDITS["v"] = edits
+        catalog.set_meta("title_edits", edits)
+        if write:
+            _edit_write(rk, row, write)
+    with _lock:
+        _full_meta_cache.pop(rk, None)
+    _clear_art_caches(bump=False)                             # lists and pages are built again with the new words
+    if "title" in write or "year" in write:                   # Continue Watching keeps its own copy of the name
+        try:
+            with _lock:
+                for prof in _WATCH.values():
+                    for wk, w in prof.items():
+                        if wk == rk or w.get("showRk") == rk:
+                            if "title" in write:
+                                w["title"] = write["title"]
+                            if "year" in write and wk == rk:
+                                w["year"] = write["year"]
+                _save_watch()
+        except Exception:
+            pass
+    try:                                                      # its own library's page shows them on the very next look
+        k = _section_kind_map().get(row.get("section"))
+        with _lock:
+            for key in [x for x in _cache if isinstance(x, str) and x.startswith(f"libhome:{k}:")]:
+                _cache.pop(key, None)
+        _refresh_homes((_cur_prof() or {}).get("id"))         # Home is built again now, not on the next look
+    except Exception:
+        pass
+    return title_details(rk)
+
+
+def _title_edits_reassert():
+    """After a scan: put the owner's details back wherever the scan wrote over them (a title that
+    came back after its drive was away, a rating TMDB filled in), and keep what the scan brought
+    as the value Reset returns to."""
+    if TOKEN:
+        return
+    with _title_edits_lock:
+        edits = _title_edits()
+        changed = False
+        for rk, e in list(edits.items()):
+            st = e.get("set") or {}
+            row = catalog.get(rk) if st else None
+            if not row or row.get("kind") not in ("movie", "show"):
+                continue
+            diff = {f: v for f, v in st.items() if _edit_field(row, f) != v}
+            if diff:
+                for f in diff:
+                    e.setdefault("was", {})[f] = _edit_field(row, f)
+                _edit_write(rk, row, diff)
+                changed = True
+        if changed:
+            catalog.set_meta("title_edits", edits)
 
 
 _FS_SHOWS = {"rks": set()}          # shows that have episodes found on disk
@@ -21059,13 +22959,15 @@ def scan_shows(only=None):
             seasons[k] = {int(x["episode_number"]): x for x in eps if x.get("episode_number") is not None}
         return seasons[k]
 
-    rows, new_shows, scanned, skipped, dupes, unm = {}, {}, [], [], 0, []
+    rows, new_shows, scanned, skipped, dupes, unm, small = {}, {}, [], [], 0, [], []
+    was_here = catalog.episode_files() if not TOKEN else set()   # a new file is checked for a copy in progress
     held = set()                         # folders that had at least one episode file this time
     for root, sec in roots:
         if not os.path.isdir(root):
             continue
         scanned.append(root)
-        for tdir, sibling, found in showscan.walk_root(root, known):
+        tiny = []                        # episode files left out as too small: said on the Libraries page
+        for tdir, sibling, found in showscan.walk_root(root, known, tiny if not TOKEN else None):
             if found:
                 held.add(root)
             name, year = showscan.clean_show_name(os.path.basename(tdir))
@@ -21102,6 +23004,9 @@ def scan_shows(only=None):
                 if (s, n) in owned:
                     dupes += 1
                     continue
+                if not TOKEN and path.lower() not in was_here and _fs_unfinished(path):
+                    _FS_UNFINISHED.add(path)                   # still being copied in: next time
+                    continue
                 k = (str(srow["rk"]), s, n)
                 if k in rows and rows[k]["size"] >= size:
                     dupes += 1
@@ -21115,6 +23020,9 @@ def scan_shows(only=None):
                            "added_at": mt}
                 if str(srow["rk"]).startswith("fs-tv-"):
                     srow["added_at"] = max(srow.get("added_at") or 0, mt)
+        for _tf, _ts in tiny[:max(0, 60 - len(small))]:
+            small.append({"t": "tv", "sec": str(sec), "name": os.path.basename(_tf), "title": os.path.basename(_tf),
+                          "year": None, "root": root, "skip": "too small to be an episode: " + homevideos.mb(_ts)})
     # A drive that dropped off can still answer as an empty folder. A folder with no episode
     # file at all is treated like one that could not be read: what was stored under it stays.
     scanned = [r for r in scanned if r in held]
@@ -21150,7 +23058,8 @@ def scan_shows(only=None):
         per[r["show_rk"]] = per.get(r["show_rk"], 0) + 1
     titles = {str(r["rk"]): r["title"] for r in shows}
     titles.update({r["rk"]: r["title"] for r in new_shows.values()})
-    _fs_unmatched_store("tv", only, unm)
+    _fs_unmatched_store("tv", only, unm + small)
+    _title_edits_reassert()
     out = {"ok": True, "at": int(time.time()), "took": round(time.time() - t0, 1),
            "episodes": len(rows), "shows": len(per), "new_shows": len([k for k in per if k.startswith("fs-tv-")]),
            "duplicates_ignored": dupes, "dropped": dropped, "roots": len(scanned),
@@ -21562,6 +23471,11 @@ if __name__ == "__main__":
         # phase A1: keep the local catalog in sync with Plex (metadata + current art).
         # additive — nothing reads from it yet, so this can't affect the live app.
         catalog.init()
+        if not TOKEN and config.get("watch_files", True) is not False:
+            try:
+                _fsw_baseline()                              # how the folders look before they are first read
+            except Exception as e:
+                print(f"[watch] first look: {str(e)[:160]}", flush=True)
         while True:
             try:
                 n = snapshot_catalog()
@@ -21603,9 +23517,10 @@ if __name__ == "__main__":
                 _last = (catalog.get_meta("show_scan") or {}).get("at") or 0
                 _due = time.time() - _last > 6 * 3600
                 if not TOKEN and not _due and config.get("show_scan", True):
-                    _due = _show_folders_grew()              # no Plex to notice a new episode: look
+                    _due = _show_folders_grew() or bool(_FS_UNFINISHED)   # no Plex to notice a new episode: look
                 if (config.get("fs_scan") or not TOKEN) and config.get("show_scan", True) \
                         and _due and not _someone_watching():
+                    _FS_UNFINISHED.clear()
                     r = scan_shows()                         # episodes on disk that Plex never listed
                     print(f"[catalog] show scan: {r.get('episodes')} episodes in {r.get('shows')} shows "
                           f"({r.get('took')}s)" if r.get("ok") else f"[catalog] show scan: {r.get('error')}", flush=True)
@@ -21622,8 +23537,10 @@ if __name__ == "__main__":
                 check_notifications()                        # fire "request ready" + "new episode" pings
             except Exception as e:
                 print(f"[notif] check error: {str(e)[:160]}", flush=True)
-            time.sleep(max(5, int(config.get("scan_interval_min") or 30)) * 60)
+            _FSW["recount"] = time.time()                    # everything was just read: the watcher starts from here
+            _scan_wait()                                     # (a changed interval applies at once)
     threading.Thread(target=_snap, daemon=True).start()
+    threading.Thread(target=_fs_watcher, daemon=True).start()    # new files between passes (servers without Plex)
     # also check notifications shortly after boot (don't wait a full scan interval)
     threading.Thread(target=lambda: (time.sleep(45), check_notifications()), daemon=True).start()
 

@@ -10,6 +10,11 @@ that restarts it at once (systemd with Restart=always) starts the NEW build; if 
 restarts it within a few seconds, this helper does.
 
 Usage: python update_runner.py <bundle.zip> <megaplex_dir> <server_dir> <port> [server_pid]
+
+It also has a second, much smaller job: `python update_runner.py --restart <server_dir> <port>
+[server_pid]` only brings the server back after it has stopped ITSELF (Settings → Maintenance →
+Restore on an install without Docker: app.py lays the chosen backup in as it starts). In that
+mode nothing is downloaded, no file is changed and nothing is stopped by this helper.
 """
 import sys
 import os
@@ -86,7 +91,65 @@ def _launch(server_dir, logf):
         _log(f"launch error: {e}", logf)
 
 
+def _alive(pid):
+    """Is that process still there? (None = cannot tell.)"""
+    if not pid:
+        return None
+    if os.name == "nt":
+        try:
+            out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, timeout=20).stdout
+            return str(pid) in out
+        except Exception:
+            return None
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except Exception:
+        return None
+
+
+def restart_only(server_dir, port, pid):
+    """Wait for the server to stop by itself, then start it again unless something else has."""
+    logp = os.path.join(server_dir, "data", "update.log") if os.path.isdir(os.path.join(server_dir, "data")) else os.path.join(server_dir, "update.log")
+    try:
+        logf = open(logp, "a", encoding="utf-8")
+    except OSError:                          # a folder that cannot be written must not stop the restart
+        logf = open(os.devnull, "w")
+    _log(f"restart asked (pid {pid}, port {port})", logf)
+    gone = False
+    for _ in range(80):                      # up to 40 s for it to stop
+        a = _alive(pid)
+        if a is False or (a is None and not _port_up(port)):
+            gone = True
+            break
+        time.sleep(0.5)
+    if not gone:
+        _log("the server did not stop, so it was left alone", logf)
+        logf.close()
+        return
+    for _ in range(12 if os.name != "nt" else 4):   # a service manager may start it again by itself
+        if _port_up(port):
+            _log("something else started it again", logf)
+            logf.close()
+            return
+        time.sleep(0.5)
+    _launch(server_dir, logf)
+    ok = False
+    for _ in range(120):
+        time.sleep(0.5)
+        if _port_up(port):
+            ok = True
+            break
+    _log("restart OK" if ok else "the server did not come back: start it by hand", logf)
+    logf.close()
+
+
 def main():
+    if len(sys.argv) > 3 and sys.argv[1] == "--restart":
+        return restart_only(sys.argv[2], int(sys.argv[3]),
+                            int(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[4].isdigit() else None)
     bundle, mgx_dir, server_dir, port = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
     logp = os.path.join(server_dir, "data", "update.log") if os.path.isdir(os.path.join(server_dir, "data")) else os.path.join(server_dir, "update.log")
     logf = open(logp, "a", encoding="utf-8")

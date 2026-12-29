@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { fmtTime } from "../lib/api";
 import { partyLink } from "../lib/party";
+import { roomReachNote } from "../lib/invite";
 import type { Party, PartyState } from "../lib/party";
 
 const QUICK = ["😂", "❤️", "😮", "😢", "👏", "🔥"];
@@ -50,8 +51,9 @@ export default function PartyPanel({ party, open, onClose, title }: { party: Par
   const seenLine = useRef(-1);
   const prevState = useRef<PartyState | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const link = room ? partyLink(room) : "";
-  const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+  const link = room ? partyLink(room, party.address) : "";
+  const reach = room ? roomReachNote(party.address) : null;
+  const canShare = !!link && typeof navigator !== "undefined" && typeof navigator.share === "function";
 
   // new chat lines and reactions (nothing from before we arrived is replayed)
   useEffect(() => {
@@ -205,10 +207,11 @@ export default function PartyPanel({ party, open, onClose, title }: { party: Par
                   </div>
                   <div className="flex shrink-0 gap-2">
                     {canShare ? <button onClick={share} className="rounded-xl px-3.5 py-2.5 text-[13px] font-bold text-white" style={{ background: "var(--color-brand,#8b6cff)" }}>Share</button> : null}
-                    <button onClick={copy} className="rounded-xl px-3.5 py-2.5 text-[13px] font-bold text-white" style={{ background: "rgba(255,255,255,0.14)" }}>{copied ? "Copied" : "Copy link"}</button>
+                    {link ? <button onClick={copy} className="rounded-xl px-3.5 py-2.5 text-[13px] font-bold text-white" style={{ background: "rgba(255,255,255,0.14)" }}>{copied ? "Copied" : "Copy link"}</button> : null}
                   </div>
                 </div>
-                <div className="mt-2 break-all text-[11.5px] leading-snug" style={{ color: MUTED }}>{link}</div>
+                {link ? <div className="mt-2 break-all text-[11.5px] leading-snug" style={{ color: MUTED }}>{link}</div> : null}
+                {reach ? <div className="mt-2 text-[11.5px] font-semibold leading-snug" style={{ color: reach.tone === "bad" ? "#ffb3ba" : "#ffcf7a" }}>{reach.text}</div> : null}
               </div>
 
               <div className="mt-3 max-h-[26vh] shrink-0 overflow-y-auto px-4 sm:max-h-[30%]">

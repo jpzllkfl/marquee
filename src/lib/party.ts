@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { useNavigate } from "react-router-dom";
+import type { LinkAddress } from "./api";
 
 export type PartyMember = { n: number; name: string; host: boolean; position: number; buffering: boolean; insync: boolean };
 export type PartyLine = { id: number; t: number; kind: "chat" | "react" | "sys"; name: string; text: string };
@@ -25,7 +26,7 @@ export type PartyRoom = {
 };
 export type PartyCut = { start: number; end: number; action?: string };
 type Sess = { code: string; member: string };
-type Answer = { status: number; rtt: number; j: { room?: PartyRoom; now?: number; code?: string; member?: string; rev?: number; changed?: boolean; retry?: number; error?: string } };
+type Answer = { status: number; rtt: number; j: { address?: LinkAddress; room?: PartyRoom; now?: number; code?: string; member?: string; rev?: number; changed?: boolean; retry?: number; error?: string } };
 
 const SS = "mgx.party";           // this tab's seat in a room, so a reload takes the same seat
 const FAR = 1.5;                  // further from the room than this (s): jump
@@ -52,8 +53,12 @@ async function post(op: string, body: Record<string, unknown>, keepalive = false
   return { status: r.status, rtt: performance.now() - t0, j };
 }
 
-export function partyLink(room: { rk: string; code: string }) {
-  return `${location.origin}/watch/${encodeURIComponent(room.rk)}?party=${room.code}`;
+// The link to a room is built on the address the server says other people can open (the same
+// one invite links use), not on whatever is in this browser's address bar: a room started at
+// "localhost" used to give a link that opened for nobody else. "" when there is no such address.
+export function partyLink(room: { rk: string; code: string }, address?: LinkAddress) {
+  const base = address ? address.url : location.origin;         // no answer: an older server
+  return base ? `${base}/watch/${encodeURIComponent(room.rk)}?party=${room.code}` : "";
 }
 
 export function useParty(
@@ -73,6 +78,7 @@ export function useParty(
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [needsTap, setNeedsTap] = useState(false);
+  const [address, setAddress] = useState<LinkAddress | undefined>(undefined);   // what the room's link is built on
 
   const sessRef = useRef<Sess | null>(null);
   const roomRef = useRef<PartyRoom | null>(null);
@@ -132,6 +138,7 @@ export function useParty(
       const a = await post("join", { code: clean, member });
       if (a.status === 200 && a.j.room && a.j.member) {
         learn(a);
+        setAddress(a.j.address);
         if (!sessRef.current) prevRate.current = videoRef.current?.playbackRate || 1;
         roomRef.current = null;
         putSess({ code: a.j.room.code, member: a.j.member });
@@ -186,6 +193,7 @@ export function useParty(
       const a = await post("create", { rk: rkRef.current, position: v?.currentTime ?? 0, playing: v ? !v.paused : true });
       if (a.status === 200 && a.j.room && a.j.member) {
         learn(a);
+        setAddress(a.j.address);
         prevRate.current = v?.playbackRate || 1;
         putSess({ code: a.j.room.code, member: a.j.member });
         accept(a.j.room);
@@ -416,7 +424,7 @@ export function useParty(
   return {
     enabled,
     on: !!sess && !!room,
-    room, busy, error, notice, needsTap,
+    room, busy, error, notice, needsTap, address,
     /** where the room is right now, in seconds */
     roomPosition: () => {
       const st = roomRef.current?.state;

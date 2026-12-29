@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { inviteLink, reachNote, useShareableLibraries } from "../lib/invite";
@@ -168,6 +168,19 @@ function Pills<T extends string | number>({ value, options, onPick }: { value: T
     </div>
   );
 }
+// When the timed refresh runs next. It shares the Libraries list's own request, so it moves as
+// soon as a new interval is saved.
+function NextRefresh() {
+  const { data } = useQuery({ queryKey: ["libraries"], queryFn: () => api.libraries(), refetchInterval: 20000 });
+  const a = data?.auto;
+  if (!a) return null;
+  const mins = a.next ? Math.max(0, Math.round((a.next * 1000 - Date.now()) / 60000)) : null;
+  return (
+    <div className="mt-2 text-[12.5px]" style={{ color: "var(--color-fog-500)" }}>
+      {mins === null ? "A refresh is running now." : mins < 1 ? "Next refresh in under a minute." : `Next refresh in about ${mins} min.`}
+    </div>
+  );
+}
 const btnSecondary = "rounded-xl px-5 py-2.5 text-[13.5px] font-bold transition disabled:opacity-50";
 const btnSecondaryStyle = { background: "var(--glass-chip)", color: "var(--color-fog-100)", border: "1px solid rgba(255,255,255,0.12)" } as const;
 
@@ -193,6 +206,9 @@ export default function Settings() {
   const [fsScan, setFsScan] = useState(true);
   const [collapseColl, setCollapseColl] = useState(true);
   const [disksAwake, setDisksAwake] = useState(false);
+  const [watchFiles, setWatchFiles] = useState(true);
+  const [allowDelete, setAllowDelete] = useState(false);
+  const qc = useQueryClient();
   const [interval, setIntervalM] = useState(30);
   const [map, setMap] = useState<Record<string, string>>({});
   const [libs, setLibs] = useState<PlexLib[]>([]);
@@ -223,6 +239,8 @@ export default function Settings() {
     setFsScan(data.fs_scan !== false);
     setCollapseColl(data.collapse_collections !== false);
     setDisksAwake(!!data.disks_always_awake);
+    setWatchFiles(data.watch_files !== false);
+    setAllowDelete(!!data.allow_delete);
     setSmartColl(!!data.smart_collections);
     setSmartRules(data.smart_collection_rules || []);
     setIntervalM(data.scan_interval_min || 30);
@@ -253,13 +271,15 @@ export default function Settings() {
   };
 
   const save = async () => {
-    const sections: Record<string, [string, string][]> = {};
+    // libraries added in Settings, Libraries are not in the list below: carry them over untouched
+    const sections: Record<string, [string, string][]> = { ...(data?.sections || {}) };
     for (const mk of MAP_KINDS) sections[mk.kind] = map[mk.kind] ? [[map[mk.kind], mk.type]] : [];
     sections.kids = [...(sections.kidsmovies || []), ...(sections.kidstv || [])];
     const patch: Record<string, unknown> = {
       server_name: name, plex_url: plexUrl, sync_art_to_plex: sync, ui_scale: scale, sections,
       hw_transcode: hw, max_quality: maxQ, fs_scan: fsScan, scan_interval_min: interval, collapse_collections: collapseColl,
       disks_always_awake: disksAwake,
+      ...(data && !data.plex_token ? { watch_files: watchFiles, allow_delete: allowDelete } : {}),
       audio_lang: audioLang, sub_lang: subLang, sub_mode: subMode,
       smart_collections: smartColl, smart_collection_rules: smartRules,
     };
@@ -270,6 +290,7 @@ export default function Settings() {
     setToken(""); setTmdb(""); setFanart("");
     setSaved(true); setTimeout(() => setSaved(false), 2500);
     refetch();
+    qc.invalidateQueries({ queryKey: ["libraries"] }); qc.invalidateQueries({ queryKey: ["me"] });
   };
 
   const [pinSignout, setPinSignout] = useState(true);
@@ -469,10 +490,21 @@ export default function Settings() {
                 <Row title="Keep library disks awake" sub="Read a little from every library disk all day so none is asleep when someone presses Play. Off: only while Marquee is in use.">
                   <Toggle on={disksAwake} onClick={() => setDisksAwake((x) => !x)} />
                 </Row>
+                {noPlex ? (
+                <Row title="Notice new files right away" sub="Reads a library within about a minute of a file being added or removed. While nobody is using Marquee it waits for the timer below, unless the disks are kept awake.">
+                  <Toggle on={watchFiles} onClick={() => setWatchFiles((x) => !x)} />
+                </Row>
+                ) : null}
                 <div>
                   <Label>Auto-refresh every</Label>
                   <Pills value={interval} options={[{ v: 15, label: "15 min" }, { v: 30, label: "30 min" }, { v: 60, label: "1 hour" }, { v: 180, label: "3 hours" }]} onPick={setIntervalM} />
+                  {noPlex ? <NextRefresh /> : null}
                 </div>
+                {noPlex ? (
+                <Row title="Allow deleting files" sub="Adds Delete to a title's menu, for you and for members with full access. It removes the files from your disk for good.">
+                  <Toggle on={allowDelete} onClick={() => setAllowDelete((x) => !x)} />
+                </Row>
+                ) : null}
               </Section>
               <Section title="Smart collections" desc="Virtual, auto-updating rails built from rules (e.g. Unwatched in 4K, '90s Action). They appear as extra rows on Home and in each library when turned on, and only when at least five titles match. Your own collections are never changed.">
                 <Row title="Enable smart collections" sub="Off by default. Your existing collections are untouched either way.">
@@ -520,12 +552,18 @@ export default function Settings() {
                 <p className="mt-2 text-[12.5px]" style={{ color: "var(--color-fog-500)" }}>Caps the quality offered to players. “Original” streams the source quality (direct play when possible).</p>
               </div>
               <div className="flex items-center justify-between gap-4 rounded-2xl px-4 py-3" style={{ background: "var(--glass-field)", border: "1px solid rgba(255,255,255,0.06)" }}>
-                <span className="text-[13.5px] font-semibold" style={{ color: "var(--color-fog-300)" }}>Active encoder</span>
-                <span className="flex items-center gap-2 text-[13px] font-bold">
+                <span className="text-[13.5px] font-semibold" style={{ color: "var(--color-fog-300)" }}>Converting video now</span>
+                <span className="flex flex-wrap items-center justify-end gap-2 text-right text-[13px] font-bold">
                   <span className="rounded-md px-2 py-0.5 text-[11px] font-bold" style={{ background: st?.hardware ? "rgba(56,211,159,0.15)" : "rgba(255,255,255,0.08)", color: st?.hardware ? "#5ad19a" : "var(--color-fog-300)" }}>{st?.hardware ? "GPU" : "CPU"}</span>
-                  <span className="font-mono" style={{ color: "var(--color-fog-200)" }}>{st?.encoder || "…"}</span>
+                  <span style={{ color: "var(--color-fog-200)" }}>{st ? st.encoder_name || st.encoder : "…"}</span>
+                  {st?.hardware && st.encoder_name ? <span className="font-mono text-[11.5px] font-medium" style={{ color: "var(--color-fog-500)" }}>{st.encoder}</span> : null}
                 </span>
               </div>
+              {st && st.hw_setting && st.hw_setting !== hw ? (
+                <p className="-mt-2 text-[12.5px]" style={{ color: "var(--color-fog-500)" }}>Save to apply the change above.</p>
+              ) : st && hw === "auto" && !st.hardware ? (
+                <p className="-mt-2 text-[12.5px]" style={{ color: "var(--color-fog-500)" }}>No graphics card that can convert video was found on this server, so the processor is doing it.</p>
+              ) : null}
             </Section>
           )}
 
@@ -601,7 +639,7 @@ export default function Settings() {
                 <StatRow k="Collections" v={st ? String(st.catalog.collections) : "—"} />
                 <StatRow k="Catalog database" v={st ? `${st.catalog.size_mb} MB` : "—"} />
                 <StatRow k="Artwork cache" v={st ? `${st.imgcache.files.toLocaleString()} images · ${fmtMB(st.imgcache.size_mb)}` : "—"} />
-                <StatRow k="Video encoder" v={st ? `${st.encoder}${st.hardware ? " (GPU)" : " (CPU)"}` : "—"} />
+                <StatRow k="Video encoder" v={st ? (st.encoder_name ? `${st.encoder_name}${st.hardware ? ` (${st.encoder})` : ""}` : `${st.encoder}${st.hardware ? " (GPU)" : " (CPU)"}`) : "—"} />
                 <StatRow k="Profiles" v={st ? String(st.profiles) : "—"} />
                 <StatRow k="Data directory" v={st?.data_dir || s?.data_dir || "—"} mono />
                 {importing ? <StatRow k="Import" v={`running — ${st?.import?.phase}`} good /> : null}
@@ -737,8 +775,8 @@ function SubtitlesPanel() {
   return (
     <Section title="Subtitles" desc="The language filter reads a title's subtitles to find swear words — so every title needs them. Marquee generates subtitles locally (on your machine, no account, no cloud) for anything that ships without them.">
       {st && !st.available ? (
-        <div className="rounded-xl px-4 py-3 text-[13px]" style={{ background: "rgba(255,138,138,0.08)", border: "1px solid rgba(255,138,138,0.25)", color: "#ff9a9a" }}>
-          The local transcription engine isn't installed on the server. (faster-whisper)
+        <div className="rounded-xl px-4 py-3 text-[13px]" style={{ background: "rgba(245,180,80,0.08)", border: "1px solid rgba(245,180,80,0.22)", color: "#e8b65a" }}>
+          Not installed here. Writing subtitles needs the extra packages described under Library content scan, above.
         </div>
       ) : (
         <>
@@ -787,13 +825,15 @@ function ScanTitlePanel() {
   const { data, isFetching } = useQuery({ queryKey: ["scan-search", deb], queryFn: () => api.search(deb), enabled: deb.length >= 2 });
   const scan = async (id: string) => {
     setDone((d) => ({ ...d, [id]: "…" }));
-    const r = await api.filterPrepare(id).catch(() => ({ ok: false, subs: false, vision: false }));
+    const r: Awaited<ReturnType<typeof api.filterPrepare>> = await api.filterPrepare(id).catch(() => ({ ok: false, subs: false, vision: false }));
     const bits = [r.subs && "subtitles", r.vision && "scenes"].filter(Boolean).join(" + ");
-    setDone((d) => ({ ...d, [id]: r.ok ? (bits ? "Scanning…" : "Ready ✓") : "Failed" }));
+    setDone((d) => ({ ...d, [id]: r.ok ? (bits ? "Scanning…" : r.read ? "Subtitles read ✓" : r.need ? "No subtitles in the file" : "Ready ✓") : "Failed" }));
   };
+  const { data: eng } = useQuery({ queryKey: ["filter-progress"], queryFn: () => api.filterProgress(), staleTime: 3000 });
+  const bare = !!eng && !eng.vision.available && !eng.subs.available;
   const items = (data?.items ?? []).slice(0, 8);
   return (
-    <Section title="Scan a specific title" desc="Prepare one movie or show for filtering right now — generate its subtitles and scan it for scenes, without waiting for the library pass.">
+    <Section title="Scan a specific title" desc={bare ? "Read one film's or show's own subtitles for the language filter now, instead of when it is first played." : "Prepare one movie or show for filtering right now — generate its subtitles and scan it for scenes, without waiting for the library pass."}>
       <div className="relative">
         <input className={inputCls} style={inputStyle} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search your library…" />
         {isFetching ? <svg className="animate-spin absolute right-3 top-1/2 -translate-y-1/2" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={ACCENT} strokeWidth="2.6"><path d="M12 3a9 9 0 1 0 9 9" strokeLinecap="round" /></svg> : null}
@@ -804,7 +844,7 @@ function ScanTitlePanel() {
             <div key={it.id} className="flex items-center gap-3 rounded-xl p-2.5" style={{ background: "var(--glass-field)", border: "1px solid rgba(255,255,255,0.06)" }}>
               {it.poster ? <Img src={it.poster} alt="" className="h-12 w-8 shrink-0 rounded object-cover ring-1 ring-white/10" /> : <span className="h-12 w-8 shrink-0 rounded ring-1 ring-white/10" style={{ background: "rgba(255,255,255,0.05)" }} />}
               <div className="min-w-0 flex-1"><div className="truncate text-[13.5px] font-bold">{it.title}</div><div className="text-[12px]" style={{ color: "var(--color-fog-500)" }}>{it.kind === "show" ? "Series" : "Movie"}{it.year ? ` · ${it.year}` : ""}</div></div>
-              {done[it.id] ? <span className="shrink-0 text-[12px] font-bold" style={{ color: done[it.id].includes("ail") ? "#ff8a8a" : GREEN }}>{done[it.id]}</span>
+              {done[it.id] ? <span className="shrink-0 text-[12px] font-bold" style={{ color: done[it.id].includes("ail") ? "#ff8a8a" : done[it.id].startsWith("No ") ? "#e8b65a" : GREEN }}>{done[it.id]}</span>
                 : <button onClick={() => scan(it.id)} className="shrink-0 rounded-lg px-3.5 py-2 text-[12.5px] font-bold text-white" style={{ background: grad }}>Scan</button>}
             </div>
           ))}
@@ -819,7 +859,7 @@ const ACCENT = "#8b6cff", GREEN = "#38d39f";
 
 function ScanLane({ label, running, queued, done, bulk, enabled, available }: { label: string; running: string | null; queued: number; done?: number; bulk: boolean; enabled: boolean; available: boolean }) {
   const busy = !!running;
-  const sub = !available ? "Engine not installed" : !enabled ? "Turned off" : busy ? `${queued} queued${done != null ? ` · ${done} done this session` : ""}` : bulk ? "Starting…" : queued ? `${queued} queued` : "Idle";
+  const sub = !available ? "Needs the extra packages" : !enabled ? "Turned off" : busy ? `${queued} queued${done != null ? ` · ${done} done this session` : ""}` : bulk ? "Starting…" : queued ? `${queued} queued` : "Idle";
   return (
     <div className="rounded-[15px] p-4" style={{ background: "rgba(255,255,255,0.045)", border: "1px solid rgba(255,255,255,0.09)", boxShadow: "0 1px 0 rgba(255,255,255,0.05) inset" }}>
       <div className="mb-1.5 flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.06em]" style={{ color: "var(--color-fog-500)" }}>
@@ -837,6 +877,16 @@ function LibraryScanPanel() {
   if (!p) return null;
   const active = !!(p.vision.bulk || p.subs.bulk || p.vision.running || p.subs.running);
   const pct = Math.max(0, Math.min(100, p.pct));
+  // Neither engine is installed (the ready-made image leaves them out): nothing is being scanned,
+  // so the page says what is missing and how to get it instead of a counter that never moves.
+  if (!p.vision.available && !p.subs.available) return (
+    <Section title="Library content scan" desc="Writing subtitles for titles that have none, and finding scenes to skip by itself, need two large extra packages. This install does not have them, so nothing is being scanned.">
+      <ExtraPackages />
+      <p className="text-[12.5px] leading-relaxed" style={{ color: "var(--color-fog-500)" }}>
+        Everything else on this page works without them: the language filter reads the subtitles a file already has, filter lists can be loaded below, and scenes can be marked by hand while watching.
+      </p>
+    </Section>
+  );
   return (
     <Section title="Library content scan" desc="Marquee is pre-scanning your whole library so filtered playback starts instantly — no waiting the first time someone presses play. This runs in the background on your server and picks up where it left off after a restart.">
       <style>{"@keyframes mxpulse{0%{box-shadow:0 0 0 0 rgba(52,217,160,.6)}70%{box-shadow:0 0 0 8px rgba(52,217,160,0)}100%{box-shadow:0 0 0 0 rgba(52,217,160,0)}}"}</style>
@@ -858,7 +908,25 @@ function LibraryScanPanel() {
           <ScanLane label="Subtitles" running={p.subs.running} queued={p.subs.queued} done={p.subs.done} bulk={p.subs.bulk} enabled={p.subs.enabled} available={p.subs.available} />
         </div>
       </div>
+      {!p.vision.available || !p.subs.available ? <ExtraPackages /> : null}
     </Section>
+  );
+}
+
+/* How to add the large packages that write subtitles and find scenes (left out of the ready-made image). */
+function ExtraPackages() {
+  const { data: up } = useQuery({ queryKey: ["update-status"], queryFn: () => api.updateStatus(), staleTime: 600_000 });
+  const code = "rounded-md px-1.5 py-0.5 font-mono text-[12px]";
+  const codeStyle = { background: "rgba(255,255,255,0.08)", color: "var(--color-fog-100)" };
+  return (
+    <div className="rounded-xl px-4 py-3 text-[13px] leading-relaxed" style={{ background: "rgba(245,180,80,0.08)", border: "1px solid rgba(245,180,80,0.22)", color: "var(--color-fog-200)" }}>
+      <div className="font-bold" style={{ color: "#e8b65a" }}>To add them</div>
+      {up?.docker ? (
+        <p className="mt-1">The ready-made image leaves them out. Build the image yourself from the source with <span className={code} style={codeStyle}>docker compose build --build-arg WITH_AI=1</span> and start it with <span className={code} style={codeStyle}>docker compose up -d</span>. Your data folder stays as it is.</p>
+      ) : (
+        <p className="mt-1">Run <span className={code} style={codeStyle}>pip install -r server/requirements-ai.txt</span> in the Marquee folder, then start Marquee again.</p>
+      )}
+    </div>
   );
 }
 
@@ -866,6 +934,7 @@ function FiltersPanel() {
   const { data, refetch } = useQuery({ queryKey: ["filterlib"], queryFn: () => api.filterLibrary() });
   const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState("");
+  const { data: up } = useQuery({ queryKey: ["update-status"], queryFn: () => api.updateStatus(), staleTime: 600_000 });
   const [folder, setFolder] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const flash = (ok: boolean, text: string) => { setMsg({ ok, text }); setTimeout(() => setMsg(null), 5000); };
@@ -924,7 +993,7 @@ function FiltersPanel() {
         <div>
           <Label>Or import a whole folder on the server</Label>
           <div className="flex flex-wrap items-center gap-3">
-            <input className={inputCls + " sm:max-w-sm"} style={inputStyle} value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="C:\filters  (a folder of filter files)" />
+            <input className={inputCls + " sm:max-w-sm"} style={inputStyle} value={folder} onChange={(e) => setFolder(e.target.value)} placeholder={up?.docker ? "/data/filters  (a folder of filter files)" : "C:\\filters  (a folder of filter files)"} />
             <button onClick={scan} disabled={!!busy || !folder.trim()} className={btnSecondary} style={btnSecondaryStyle}>{busy === "scan" ? "Scanning…" : "Scan folder"}</button>
           </div>
           <p className="mt-2 text-[12.5px]" style={{ color: "var(--color-fog-500)" }}>Drops every filter file in that folder into the library in one go.</p>

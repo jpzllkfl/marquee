@@ -21,6 +21,8 @@ enum TvThemes {
 }
 
 struct ThemeTune: Equatable { let key: String; let url: URL }
+/// What a second look at a page's music found: another tune, or none at all.
+enum ThemeChange { case tune(ThemeTune), silent }
 
 @MainActor
 final class TvThemePlayer {
@@ -114,14 +116,31 @@ struct ThemeMusic: ViewModifier {
     private var busy: Bool { nav.playing != nil || nav.trailer != nil }
     private var on: Bool { here && !quiet && !busy && scenePhase == .active && tune != nil }
 
+    /// The page's music is now `t`. Falling silent is done here, by hand: once there is no tune,
+    /// the lines that follow the page (below) have nothing left to fade.
+    @MainActor private func hear(_ t: ThemeTune?) {
+        if t == nil, on { TvThemePlayer.shared.rest(now: true) }
+        tune = t
+    }
+
     func body(content: Content) -> some View {
         content
             .task(id: "\(kind)|\(id ?? "")") {
                 guard let id, !id.isEmpty else { return }
                 let t = await store.themeTune(kind, id)
-                if !Task.isCancelled { tune = t }
+                guard !Task.isCancelled else { return }
+                hear(t)
+                // A copy that was already on this Apple TV has started by now. The owner can give
+                // a page another tune, another starting point or none at any time, so a copy that
+                // was last checked more than ten minutes ago is checked again.
+                guard let had = t, had.url.isFileURL,
+                      let change = await store.themeChange(kind, id, from: had), !Task.isCancelled else { return }
+                switch change {
+                case .tune(let now): hear(now)
+                case .silent: hear(nil)
+                }
             }
-            .onChange(of: "\(on)|\(level)", initial: true) { _, _ in
+            .onChange(of: "\(on)|\(level)|\(tune?.key ?? "")", initial: true) { _, _ in
                 if on, let tune { TvThemePlayer.shared.play(tune, level: level) }
                 else if tune != nil { TvThemePlayer.shared.rest(now: busy || quiet) }
             }

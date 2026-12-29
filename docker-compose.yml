@@ -13,6 +13,9 @@ services:
       # wizard walks you through it in the browser. Values set here OVERRIDE the
       # wizard (handy for infra-as-code). Copy .env.example to .env to use these.
       MEGAPLEX_NAME: "${MEGAPLEX_NAME:-Marquee}"
+      # Your time zone, for example America/Chicago. The nightly backup and other
+      # night-time jobs go by this clock; left out, the container runs on UTC.
+      TZ: "${TZ:-UTC}"
       # Plex (skip if you'll choose "Use my folders" on the set-up screens):
       MEGAPLEX_PLEX_URL: "${MEGAPLEX_PLEX_URL:-}"
       MEGAPLEX_PLEX_TOKEN: "${MEGAPLEX_PLEX_TOKEN:-}"
@@ -29,12 +32,18 @@ services:
       #    (see "Where your files must be visible" in DEPLOY.md).
       - /path/to/your/media:/media:ro
 
-    # ── Optional hardware transcoding ──────────────────────────────────────
-    # Intel (Quick Sync, untested in Docker): uncomment to pass the render node.
+    # ── Optional: convert video on a graphics card ─────────────────────────
+    # Marquee tries the card by itself and says what it uses in Settings → Playback
+    # ("Converting video now"). See "Graphics-card video conversion" in DEPLOY.md.
+    #
+    # Intel or AMD on a Linux host: uncomment to pass the card in. The drivers are in
+    # the image. Not yet run on a real Intel or AMD card; if it is not picked up,
+    # Marquee uses the processor.
     # devices:
     #   - /dev/dri:/dev/dri
     #
-    # NVIDIA (NVENC): install the NVIDIA Container Toolkit, then uncomment:
+    # NVIDIA (checked with Docker Desktop on Windows): on a Linux host install the
+    # NVIDIA Container Toolkit first, then uncomment:
     # deploy:
     #   resources:
     #     reservations:

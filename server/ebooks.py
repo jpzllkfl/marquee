@@ -163,6 +163,25 @@ def _make_book(author, folder_name, folder):
     }
 
 
+def _loose_book(folder_name, folder, f):
+    """An .epub that sits straight in a top folder (Author/Book.epub). The title is the book's own
+    (its details), then its file name; the folder is the author unless the book says otherwise."""
+    epub = os.path.join(folder, f)
+    name_title, name_author = ab.loose_name(os.path.splitext(f)[0], folder_name)
+    ptitle, series, idx = ab._parse(name_title)
+    mt, ma, _ = _epub_meta(epub)
+    if not (mt or "").strip() and ab.plain_name(os.path.splitext(f)[0]):
+        return _make_book(None, folder_name, folder)   # "Title/book.epub" with no details: the folder names it
+    title = " ".join((mt or "").split()) or ptitle
+    author = ma or name_author
+    return {
+        "id": _bid(epub), "title": title, "author": ab._clean(author) if author else "Unknown",
+        "series": series, "seriesIndex": idx, "searchTitle": title,
+        "folder": folder, "epub": epub,
+        "bytes": (os.path.getsize(epub) if os.path.isfile(epub) else 0),
+    }
+
+
 def _scan(root):
     books = []
     if not root or not os.path.isdir(root):
@@ -181,13 +200,18 @@ def _scan(root):
             continue
         subdirs = [d for d in names if os.path.isdir(os.path.join(apath, d))]
         if any(f.lower().endswith(EBOOK_EXT) for f in names) and not subdirs:
-            b = _make_book(None, author, apath)
-            if b:
-                books.append(b)
+            for f in sorted([f for f in names if f.lower().endswith(EBOOK_EXT)], key=ab._natkey):
+                b = _loose_book(author, apath, f)          # each file is a book; the folder is not its title
+                if b and b["id"] not in {x["id"] for x in books}:
+                    books.append(b)
             continue
         for title in sorted(subdirs, key=ab._natkey):
             b = _make_book(author, title, os.path.join(apath, title))
             if b:
+                books.append(b)
+        for f in sorted([f for f in names if f.lower().endswith(EBOOK_EXT)], key=ab._natkey):
+            b = _loose_book(author, apath, f)              # a book file beside the author's book folders
+            if b and b["id"] not in {x["id"] for x in books}:
                 books.append(b)
     books.sort(key=lambda b: (b["author"].lower(), b["series"] or "", b["seriesIndex"] or 999, b["title"].lower()))
     return books
