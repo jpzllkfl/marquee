@@ -1,0 +1,474 @@
+@import "tailwindcss";
+
+/* ── Self-hosted type: Sora (headings) + Manrope (text), one variable file each ──────────── */
+@font-face { font-family: "Sora"; font-style: normal; font-weight: 100 800; font-display: swap; src: url("/fonts/sora-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Sora"; font-style: normal; font-weight: 100 800; font-display: swap; src: url("/fonts/sora-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Manrope"; font-style: normal; font-weight: 200 800; font-display: swap; src: url("/fonts/manrope-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Manrope"; font-style: normal; font-weight: 200 800; font-display: swap; src: url("/fonts/manrope-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+/* The MARQUEE wordmark only: Montserrat SemiBold, cut down to its seven letters (3.7 KB). */
+@font-face { font-family: "Marquee Wordmark"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/wordmark.woff2") format("woff2"); }
+
+/* Megaplex design system.
+   Philosophy: the UI is a dark, neutral theater. The ARTWORK is the color.
+   Everything chrome-side stays quiet so posters and backdrops carry the room. */
+
+@theme {
+  --font-sans: "Manrope", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  /* neutrals: near-black with the faintest cool cast so it reads as "cinema", not "void" */
+  --color-ink-950: #07070a;
+  --color-ink-900: #0b0b10;
+  --color-ink-850: #101017;
+  --color-ink-800: #16161f;
+  --color-ink-700: #20202c;
+  --color-ink-600: #2c2c3a;
+  --color-ink-500: #3a3a4c;
+
+  --color-fog-100: #f6f6fb; /* primary text */
+  --color-fog-300: #c7c7d6;
+  --color-fog-500: #9a9ab0; /* muted text */
+  --color-fog-700: #6a6a80;
+
+  /* one restrained brand accent — used for focus, active nav, the logo mark */
+  --color-brand: #8b6cff;
+  --color-brand-soft: #b6a4ff;
+  --color-gold: #f2c14e; /* ratings only */
+}
+
+:root {
+  color-scheme: dark;
+  /* ── Glass: one material for every menu, dialog, panel, field and bar ───────────────── */
+  --glass-blur: blur(28px) saturate(1.8);
+  --glass-blur-soft: blur(14px) saturate(1.5);
+  --glass-pop: linear-gradient(165deg, rgba(64, 58, 104, 0.58), rgba(22, 21, 36, 0.66) 60%, rgba(30, 27, 50, 0.62));
+  --glass-sheet: linear-gradient(165deg, rgba(52, 47, 86, 0.66), rgba(16, 15, 27, 0.78) 55%, rgba(24, 22, 40, 0.74));
+  --glass-panel: linear-gradient(160deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.028) 52%, rgba(255, 255, 255, 0.05));
+  --glass-field: rgba(255, 255, 255, 0.07);
+  --glass-chip: rgba(255, 255, 255, 0.1);
+  --glass-line: rgba(255, 255, 255, 0.13);
+  --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(255, 255, 255, 0.03), 0 26px 50px -32px rgba(0, 0, 0, 0.85);
+  --glass-scrim: rgba(6, 6, 14, 0.46);
+  --glass-bar: linear-gradient(to bottom, rgba(30, 28, 50, 0.6), rgba(14, 14, 24, 0.46));
+}
+/* where the browser cannot blur what is behind, the glass goes nearly solid so text stays readable */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --glass-pop: linear-gradient(165deg, #2a2644, #15141f);
+    --glass-sheet: linear-gradient(165deg, #231f3a, #100f1a);
+    --glass-bar: linear-gradient(to bottom, #16152388, #0e0e18);
+    --glass-scrim: rgba(6, 6, 14, 0.72);
+  }
+}
+/* A title, a collection or a universe on a phone is just its picture and its page. The top bar
+   and the tab bar step away, Back sits where the bar was (--under-bar), and anything that sticks
+   under the bar sticks to the top instead (--bar-h). A soft blur keeps the clock and battery
+   readable when the page scrolls underneath them. */
+:root { --bar-h: 54px; --under-bar: 72px; }
+.status-veil { display: none; }
+@media (max-width: 639px) {
+  .is-detail { --bar-h: 0px; --under-bar: 12px; }
+  .is-detail > header, .is-detail .mobile-tabs { display: none; }
+  .is-detail .status-veil {
+    display: block; position: fixed; inset: 0 0 auto 0; z-index: 45; pointer-events: none;
+    height: calc(env(safe-area-inset-top, 0px) * 1.25);
+    background: linear-gradient(to bottom, rgba(0, 0, 0, 0.55), transparent);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    mask-image: linear-gradient(to bottom, #000 55%, transparent);
+    -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent);
+  }
+}
+/* A faint aurora laid over the whole app: black areas pick up a little colour, so no screen
+   has a flat pure-black band, and every glass surface has something to catch. */
+.aurora-veil {
+  position: fixed; inset: 0; z-index: 40; pointer-events: none;
+  background:
+    radial-gradient(900px 520px at 12% -8%, rgba(139, 108, 255, 0.085), transparent 62%),
+    radial-gradient(760px 460px at 104% 6%, rgba(209, 107, 255, 0.06), transparent 60%),
+    radial-gradient(900px 560px at 86% 108%, rgba(91, 160, 255, 0.055), transparent 62%),
+    radial-gradient(700px 480px at -6% 96%, rgba(139, 108, 255, 0.05), transparent 60%);
+}
+.glass { background: var(--glass-panel); border: 1px solid var(--glass-line); box-shadow: var(--glass-shadow); }
+.glass-pop { background: var(--glass-pop); border: 1px solid var(--glass-line); box-shadow: var(--glass-shadow), 0 30px 80px -12px rgba(0, 0, 0, 0.7); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
+select option { background: #1a1828; color: #f6f6fb; }
+/* the TV screens: the same glass, without blur (a TV cannot afford it) */
+.tv-ground { background: radial-gradient(120% 80% at 12% 0%, rgba(139, 108, 255, 0.16), transparent 58%), radial-gradient(90% 70% at 100% 100%, rgba(209, 107, 255, 0.09), transparent 60%), #07070d; }
+.tv-glass { background: var(--glass-panel); box-shadow: inset 0 0 0 1px var(--glass-line), inset 0 1px 0 rgba(255, 255, 255, 0.16); }
+
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+/* App-like touch: suppress iOS's native long-press callout (open-in-new-window / save-image
+   link & image previews) so our own long-press → artwork menu can fire instead. Text in
+   inputs stays selectable below. */
+html {
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  /* iOS Safari "text autosizing" inflates text at some widths/orientations, which was
+     making the brand wordmark overrun the Libraries button in the nav. Pin it to 100%. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+img {
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+a {
+  -webkit-touch-callout: none;
+}
+input,
+textarea,
+[contenteditable] {
+  -webkit-touch-callout: default;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+body {
+  margin: 0;
+  background:
+    radial-gradient(1200px 600px at 70% -10%, rgba(139, 108, 255, 0.07), transparent 60%),
+    #000;
+  color: var(--color-fog-100);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow-x: hidden;
+}
+
+/* invisible-until-hover scrollbars for the rails */
+.rail {
+  scrollbar-width: none;
+}
+.rail::-webkit-scrollbar {
+  height: 0;
+}
+
+/* audiobook seek bar — a touch taller than the native control, brand-tinted */
+.ab-range {
+  height: 6px;
+  appearance: none;
+  -webkit-appearance: none;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.16);
+  background-image: linear-gradient(var(--color-brand), var(--color-brand));
+  background-repeat: no-repeat;
+  background-size: 0% 100%;
+  margin: 10px 0 4px;
+  cursor: pointer;
+}
+.ab-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+.ab-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: none;
+  border-radius: 50%;
+  background: #fff;
+}
+
+/* focus ring for keyboard + remote navigation — accessibility is part of the bar */
+:focus-visible {
+  outline: 2px solid var(--color-brand-soft);
+  outline-offset: 3px;
+  border-radius: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* utility: text that clamps to n lines */
+.clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.clamp-3 {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ---- video player ---- */
+.mgx-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.3);
+  outline: none;
+  cursor: pointer;
+}
+.mgx-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+.mgx-range::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border: none;
+  border-radius: 50%;
+  background: #fff;
+}
+@keyframes ping-once {
+  0% { transform: translateY(-50%) scale(0.7); opacity: 0; }
+  35% { opacity: 1; }
+  100% { transform: translateY(-50%) scale(1.25); opacity: 0; }
+}
+.animate-ping-once {
+  animation: ping-once 0.6s ease-out forwards;
+}
+/* native caption styling */
+video::cue {
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 1.05em;
+}
+
+/* sleek modern display face for titles and section headings */
+.font-display {
+  font-family: "Sora", "Manrope", ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: -0.02em;
+}
+
+/* Marquee wordmark — Montserrat SemiBold per the brand */
+.font-wordmark {
+  font-family: "Marquee Wordmark", "Sora", ui-sans-serif, system-ui, sans-serif;
+}
+
+/* ── Premium depth & motion ────────────────────────────────────────────────
+   Content cards sit on the black like physical objects: a faint top light
+   catches the edge, a tight contact shadow grounds them, and a soft ambient
+   shadow gives them mass. On hover (desktop) they lift toward the viewer. */
+.card-elev {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 2px 4px rgba(0, 0, 0, 0.5),
+    0 14px 34px rgba(0, 0, 0, 0.5);
+  transition: transform 0.34s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.34s ease;
+}
+@media (hover: hover) {
+  .card-lift:hover {
+    transform: translateY(-7px);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.1),
+      0 4px 8px rgba(0, 0, 0, 0.55),
+      0 26px 56px rgba(0, 0, 0, 0.62);
+  }
+}
+/* tactile tap feedback */
+.press {
+  transition: transform 0.12s ease;
+}
+.press:active {
+  transform: scale(0.97);
+}
+
+/* shimmer skeleton for premium loading */
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.045);
+}
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.06), transparent);
+  animation: shimmer 1.5s infinite;
+}
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+/* ---- Large / 4K screen layout ----------------------------------------------
+   A content container that stays centered on normal displays but widens on big
+   and 4K monitors so pages actually span the screen instead of a 1600px island.
+   And a poster grid that auto-fills columns at the right size for ANY width. */
+.page-wide { width: 100%; margin-inline: auto; max-width: 1600px; }
+@media (min-width: 1920px) { .page-wide { max-width: 1760px; } }
+@media (min-width: 2200px) { .page-wide { max-width: 2080px; } }
+@media (min-width: 2560px) { .page-wide { max-width: 2440px; } }
+@media (min-width: 3000px) { .page-wide { max-width: 2820px; } }
+@media (min-width: 3600px) { .page-wide { max-width: 3360px; } }
+
+/* 3 columns on phones; from sm up, auto-fill posters at a consistent size so a
+   1080p, 1440p and 4K screen each fill with correctly-sized posters, no gaps. */
+.poster-grid { display: grid; gap: 1.5rem 0.75rem; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (min-width: 640px) {
+  .poster-grid { gap: 1.9rem 1.1rem; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); }
+}
+@media (min-width: 2560px) {
+  .poster-grid { gap: 2.1rem 1.3rem; grid-template-columns: repeat(auto-fill, minmax(216px, 1fr)); }
+}
+
+/* Home content column — billboard + rows share ONE centered width so everything lines
+   up (instead of a centered billboard over left-hugging rows). Scales up for big screens
+   but stays billboard-friendly (narrower than the library grid, whose many items span wider). */
+.home-wide { width: 100%; margin-inline: auto; max-width: 1360px; }
+@media (min-width: 1700px) { .home-wide { max-width: 1600px; } }
+@media (min-width: 2200px) { .home-wide { max-width: 1900px; } }
+@media (min-width: 2900px) { .home-wide { max-width: 2200px; } }
+@media (min-width: 3600px) { .home-wide { max-width: 2480px; } }
+
+/* Break a child out of its centered column to span the full viewport width (edge-to-edge
+   billboard). Body has overflow-x:hidden so this never creates a horizontal scrollbar. */
+.full-bleed { position: relative; left: 50%; right: 50%; width: 100vw; margin-left: -50vw; margin-right: -50vw; }
+
+/* Portrait phone: the edge-to-edge Trending billboard shouldn't eat half the screen.
+   Keep it a tidy banner instead of a 56vh takeover (inline style needs !important). */
+@media (max-width: 640px) {
+  .bb-hero { height: clamp(300px, 42vh, 420px) !important; }
+  .bb-logo { max-height: 92px !important; }
+}
+
+/* ---- Landscape phone (short viewport) -------------------------------------
+   A phone in landscape is wide enough to get the "desktop" hero, but its tiny
+   height made the hero overflow and the logo collide with the nav. Compact it:
+   fit the viewport, shrink the logo, drop the long overview. */
+@media (orientation: landscape) and (max-height: 560px) {
+  .hero-wide { height: 100svh !important; min-height: 0 !important; }
+  .hero-wide .hero-content { padding-bottom: 16px !important; }
+  .hero-wide .hero-logo { max-height: 76px !important; }
+  .hero-wide .hero-summary { display: none !important; }
+  .hero-wide .hero-dots { margin-top: 10px !important; }
+  .bb-hero { height: 100svh !important; }
+  .bb-logo { max-height: 72px !important; }
+}
+
+/* TV hero cross-fade without framer-motion — a cheap GPU opacity animation on mount
+   (the element is keyed by the focused title's id, which only changes when focus settles). */
+@keyframes tvfade { from { opacity: 0 } to { opacity: 1 } }
+.tv-fade { animation: tvfade 0.42s ease both; }
+@media (prefers-reduced-motion: reduce) { .tv-fade { animation: none; } }
+
+/* ── Motion without the animation library (landing-page components) ─────────────────────── */
+.reveal { opacity: 0; transform: translateY(22px); transition: opacity 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.reveal.is-in { opacity: 1; transform: none; }
+.hero-in { animation: hero-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes hero-in { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+.fade-in { animation: fade-in 0.5s ease-out both; }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+.poster-lift { transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@media (hover: hover) { .poster-lift:hover { transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) {
+  .reveal { opacity: 1; transform: none; transition: none; }
+  .hero-in, .fade-in { animation: none; }
+  .poster-lift, .poster-lift:hover { transition: none; transform: none; }
+}
+/* keyboard + TV-remote focus: one visible ring everywhere */
+:where(a, button, [role="button"], input, select, textarea, [tabindex]):focus-visible { outline: 2px solid var(--color-brand-soft, #b6a4ff); outline-offset: 3px; border-radius: 10px; }
+/* a text box inside its own pill shows the ring on the pill, not a second box inside it */
+:where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea):focus-visible { outline: none; }
+.field-pill:focus-within { box-shadow: 0 0 0 2px var(--color-brand-soft, #b6a4ff); }
+
+/* A poster or backdrop that has not arrived yet shimmers instead of sitting as a dark hole. */
+img[data-ph].object-cover { background: linear-gradient(100deg, rgba(255,255,255,0.035) 30%, rgba(255,255,255,0.10) 50%, rgba(255,255,255,0.035) 70%); background-size: 220% 100%; animation: imgph 1.3s linear infinite; }
+@keyframes imgph { from { background-position: 120% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { img[data-ph].object-cover { animation: none; } }
+
+/* ── Rows that run off the edges of the screen ─────────────────────────────────────────────
+   The first card stands on the page's own column; the row itself reaches both edges, so a card
+   leaves the screen instead of being cut off at an invisible wall. */
+.rail-bleed {
+  --gut: 1rem;
+  margin-inline: min(0px, calc((100vw - 100%) / -2));
+  padding-inline: calc(max(0px, (100vw - 100%) / 2) + var(--rail-pad, var(--gut)));
+  padding-top: 10px; margin-top: -10px;
+}
+@media (min-width: 640px) { .rail-bleed { --gut: 2rem; } }
+.rail-in { --rail-pad: 0px; }
+.rail-arrow {
+  position: absolute; top: 0; bottom: 8px; z-index: 10; place-items: center; width: 74px;
+  opacity: 0; transition: opacity 0.25s ease; color: #fff;
+}
+.rail-arrow svg { filter: drop-shadow(0 1px 8px rgba(0, 0, 0, 0.9)); transition: transform 0.25s ease; }
+.rail-arrow:hover svg { transform: scale(1.25); }
+.rail-arrow-l { left: min(0px, calc((100vw - 100%) / -2)); background: linear-gradient(to right, rgba(0, 0, 0, 0.8), transparent); }
+.rail-arrow-r { right: min(0px, calc((100vw - 100%) / -2)); background: linear-gradient(to left, rgba(0, 0, 0, 0.8), transparent); }
+.rail-wrap:hover .rail-arrow { opacity: 1; }
+.rail-arrow.is-off { opacity: 0 !important; pointer-events: none; }
+.rank-num {
+  font-size: 120px; line-height: 0.74; padding-bottom: 6px;
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0.92), rgba(182, 164, 255, 0.42) 62%, rgba(139, 108, 255, 0.12));
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+@media (min-width: 640px) { .rank-num { font-size: 160px; } }
+
+/* ── Billboard: the words step back when the trailer begins ────────────────────────────────*/
+.hero-words { display: grid; grid-template-rows: 1fr; opacity: 1; transition: grid-template-rows 0.9s cubic-bezier(0.3, 0.7, 0.1, 1), opacity 0.5s ease; }
+.hero-words > div { overflow: hidden; min-height: 0; }
+.hero-words.is-away { grid-template-rows: 0fr; opacity: 0; }
+.hero-mark { transform-origin: left bottom; transition: transform 0.9s cubic-bezier(0.3, 0.7, 0.1, 1); }
+.hero-mark.is-small { transform: scale(0.66); }
+.hero-drift { animation: hero-drift 16s ease-out both; }
+@keyframes hero-drift { from { transform: scale(1); } to { transform: scale(1.045); } }
+.hero-glow {
+  position: absolute; left: 0; bottom: -34vh; width: 100%; height: 62vh; pointer-events: none;
+  filter: blur(90px) saturate(1.5); transition: opacity 1.8s ease; transform: translateZ(0);
+}
+/* phone: the picture rises out of the black behind the clock, with no edge where it starts */
+.phone-art {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 58px, rgba(0,0,0,0.16) 72px, rgba(0,0,0,0.5) 94px, rgba(0,0,0,0.84) 120px, #000 146px);
+  mask-image: linear-gradient(to bottom, transparent 58px, rgba(0,0,0,0.16) 72px, rgba(0,0,0,0.5) 94px, rgba(0,0,0,0.84) 120px, #000 146px);
+}
+/* phone: a wide window for the trailer, its edges melting into the page */
+.trailer-window {
+  position: absolute; left: 0; right: 0; top: calc(env(safe-area-inset-top, 0px) + 40px); aspect-ratio: 6 / 5; pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 9%, #000 74%, transparent); mask-image: linear-gradient(to bottom, transparent, #000 9%, #000 74%, transparent);
+}
+
+/* ── The card that opens out of a poster (HoverCard.tsx) ───────────────────────────────────*/
+.hc-hit { position: fixed; z-index: 45; }
+.hc {
+  position: relative; overflow: hidden; border-radius: 20px; background: #11101b;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), 0 30px 80px -10px rgba(0, 0, 0, 0.9), 0 8px 24px rgba(0, 0, 0, 0.6);
+  animation: hc-in 0.36s cubic-bezier(0.2, 0.9, 0.2, 1) both;
+}
+.hc.is-out { transition: opacity 0.16s ease, transform 0.16s ease; animation: hc-out 0.17s ease both; }
+@keyframes hc-in { from { opacity: 0; transform: scale(var(--from, 0.6)); } 45% { opacity: 1; } to { opacity: 1; transform: none; } }
+@keyframes hc-out { to { opacity: 0; transform: scale(0.94); } }
+.hc-art { transition: opacity 0.9s ease; }
+.hc-art.is-off { opacity: 0; }
+.hc-logo { transform-origin: left bottom; transition: transform 0.8s cubic-bezier(0.3, 0.7, 0.1, 1); }
+.hc-logo.is-small { transform: scale(0.62); }
+.hc-glow { position: absolute; inset: -26px; width: calc(100% + 52px); height: calc(100% + 52px); filter: blur(46px) saturate(1.7); transition: opacity 1.2s ease; pointer-events: none; z-index: -1; }
+@media (prefers-reduced-motion: reduce) { .hc { animation: none; } .hero-drift { animation: none; } }
+.clamp-4 { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.hero-wide { height: max(560px, min(82vh, 78vw)); }
+.title-hero { min-height: max(560px, min(86vh, 82vw, 1080px)); }
+/* the picture melts into the page (and into the light behind it) instead of stopping at a line;
+   the shade behind the words is eased over many steps so no band shows */
+.hero-melt { -webkit-mask-image: linear-gradient(to top, transparent 0, rgba(0,0,0,0.12) 5%, rgba(0,0,0,0.42) 12%, rgba(0,0,0,0.78) 20%, #000 30%); mask-image: linear-gradient(to top, transparent 0, rgba(0,0,0,0.12) 5%, rgba(0,0,0,0.42) 12%, rgba(0,0,0,0.78) 20%, #000 30%); }
+:root { --shade-up: linear-gradient(to top, rgba(0,0,0,0.62) 0%, rgba(0,0,0,0.53) 12%, rgba(0,0,0,0.4) 24%, rgba(0,0,0,0.25) 36%, rgba(0,0,0,0.11) 47%, rgba(0,0,0,0.03) 56%, transparent 63%); }
+.title-glow { bottom: auto; top: 58vh; }
+.phone-glow { position: absolute; left: -20%; top: 0; width: 140%; height: 100%; pointer-events: none; filter: blur(54px) saturate(1.5); transition: opacity 1.6s ease; transform: translateZ(0); }

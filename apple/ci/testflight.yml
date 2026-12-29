@@ -1,0 +1,101 @@
+name: iOS & tvOS â†’ TestFlight
+
+# Builds the Marquee app for iPhone/iPad and Apple TV on GitHub's macOS runners,
+# signs it with Xcode automatic cloud signing, and uploads both to TestFlight.
+# Runs on a manual trigger or an app-v* tag. No Mac required on your end.
+#
+# Secrets (already set): ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_CONTENT.
+# Team ID is baked into apple/project.yml.
+
+on:
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: "What to build: iOS,tvOS Â· tvOS Â· iOS"
+        default: "iOS,tvOS"
+      renew_profiles:
+        description: "Make the iPhone signing profile again (after a new app permission): 1"
+        default: ""
+      probe:
+        description: "Only check the app's permissions with Apple, build nothing: 1"
+        default: ""
+      no_upload:
+        description: "Build and sign as usual, show what the app is signed for, upload nothing: 1"
+        default: ""
+      carplay_capability:
+        description: "Name of the CarPlay video capability to switch on (leave empty to try the usual names)"
+        default: ""
+  push:
+    tags: ["app-v*"]
+
+jobs:
+  testflight:
+    # macos-26 has the Xcode whose iOS SDK (26.4 or later) knows the CarPlay video calls; with an
+    # older Xcode those calls are compiled out and the car would get sound only.
+    runs-on: macos-26
+    permissions:
+      contents: write   # fastlane match stores the encrypted signing certs on a branch of this repo
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick the newest released Xcode
+        run: |
+          NEW=$(ls -d /Applications/Xcode_*.app | grep -vi beta | grep -vi "release_candidate" | sort -V | tail -1)
+          echo "using: $NEW"
+          sudo xcode-select -s "$NEW"
+          xcodebuild -version
+          swift --version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: apple
+        run: xcodegen generate
+
+      - name: Set up Ruby + fastlane
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+          working-directory: apple
+
+      - name: Build & upload to TestFlight
+        working-directory: apple
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_CONTENT: ${{ secrets.ASC_KEY_CONTENT }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+          MARQUEE_PLATFORMS: ${{ inputs.platforms }}
+          MARQUEE_RENEW_PROFILES: ${{ inputs.renew_profiles }}
+          MARQUEE_PROBE: ${{ inputs.probe }}
+          MARQUEE_NO_UPLOAD: ${{ inputs.no_upload }}
+          MARQUEE_CARPLAY_CAPABILITY: ${{ inputs.carplay_capability }}
+          MATCH_GIT_URL: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git
+        run: bundle exec fastlane beta
+
+      # What the finished, signed app really carries: its permissions (CarPlay video, notifications),
+      # what its signing profile allows, and its car-screen entry. Printed on every run.
+      - name: What the built app is signed for
+        if: always()
+        working-directory: apple
+        run: |
+          for ipa in $(find . -maxdepth 2 -name "Marquee-*.ipa"); do
+            echo "== $ipa"
+            rm -rf chk && mkdir chk && unzip -q "$ipa" -d chk
+            APP=$(find chk/Payload -maxdepth 1 -name "*.app" | head -1)
+            echo "-- permissions in the signature"
+            codesign -d --entitlements - --xml "$APP" 2>/dev/null | plutil -p - | grep -iE "carplay|aps-environment|application-identifier" || echo "NONE FOUND"
+            echo "-- permissions the signing profile allows"
+            security cms -D -i "$APP/embedded.mobileprovision" 2>/dev/null > chk/profile.plist || true
+            plutil -extract Entitlements xml1 -o - chk/profile.plist | plutil -p - | grep -iE "carplay|aps-environment" || echo "NONE FOUND"
+            plutil -extract Name raw -o - chk/profile.plist || true
+            echo "-- the car-screen entry"
+            plutil -p "$APP/Info.plist" | grep -A12 "UIApplicationSceneManifest" || echo "MISSING scene manifest"
+            echo "-- build facts"
+            plutil -p "$APP/Info.plist" | grep -E "CFBundleVersion|CFBundleShortVersionString|MinimumOSVersion|DTSDKName|DTXcode\"|UIBackgroundModes" -A1 | grep -v "^--"
+            echo "-- is the car code in the app"
+            (strings "$APP/Marquee" | grep -cE "CarPlaySceneDelegate|CPPlaybackConfiguration") || true
+            rm -rf chk
+          done

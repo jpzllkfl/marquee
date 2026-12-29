@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Marquee on the car's screen. Apple has to grant this to the developer account first:
+	     developer.apple.com/contact/carplay (app type: video). -->
+	<key>com.apple.developer.carplay-video</key>
+	<true/>
+	<!-- iPhone/iPad: lets the app receive notifications through Apple's push service.
+	     TestFlight and App Store builds use the "production" service. -->
+	<key>aps-environment</key>
+	<string>production</string>
+</dict>
+</plist>

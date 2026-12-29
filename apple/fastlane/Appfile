@@ -1,0 +1,3 @@
+app_identifier("com.example.marquee")
+# The team + Apple ID are supplied by the App Store Connect API key (set in CI as
+# secrets), so nothing sensitive lives here.

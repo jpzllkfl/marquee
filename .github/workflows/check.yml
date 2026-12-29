@@ -1,0 +1,44 @@
+name: Check
+
+# Proves that what is in the repo can still be installed by someone else: the server's
+# Python is valid, the Docker image builds (which also builds the web app), and a
+# brand-new server with empty data starts and shows its set-up screens.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**/*.md", "apple/**"]
+  pull_request:
+    paths-ignore: ["**/*.md", "apple/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Server code is valid Python
+        run: python3 -m py_compile server/*.py
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build the image (this also builds the web app)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: marquee:check
+          cache-from: type=gha,scope=check
+          cache-to: type=gha,mode=max,scope=check
+
+      - name: A brand-new server starts and asks to be set up
+        run: bash server/smoke-test.sh marquee:check

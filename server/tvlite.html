@@ -1,0 +1,762 @@
+<!doctype html>
+<html lang="en" data-build="__BUILD__">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=1920, initial-scale=1, user-scalable=no" />
+<title>Marquee TV</title>
+<style>
+  @font-face { font-family: "Sora"; font-weight: 100 800; font-display: swap; src: url("/fonts/sora-latin.woff2") format("woff2"); }
+  @font-face { font-family: "Manrope"; font-weight: 200 800; font-display: swap; src: url("/fonts/manrope-latin.woff2") format("woff2"); }
+  @font-face { font-family: "Marquee Wordmark"; font-weight: 600; font-display: swap; src: url("/fonts/wordmark.woff2") format("woff2"); }
+  /* the same glass as the rest of the app, without blur (a TV cannot afford it) */
+  :root { --accent: 139,108,255; --ink: #07070d;
+    --glass: linear-gradient(160deg, rgba(255,255,255,.1), rgba(255,255,255,.03) 52%, rgba(255,255,255,.055));
+    --glass-solid: linear-gradient(165deg, #2a2644, #15141f);
+    --line: rgba(255,255,255,.13); --shine: inset 0 1px 0 rgba(255,255,255,.16); }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; color: #fff;
+    background: radial-gradient(120% 80% at 12% 0%, rgba(var(--accent),.16), transparent 58%), radial-gradient(90% 70% at 100% 100%, rgba(209,107,255,.09), transparent 60%), var(--ink);
+    font-family: "Manrope", system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
+  img { display: block; }
+  button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+  #app { position: fixed; inset: 0; }
+
+  /* ---- backdrop + grade (cheap: 2 gradients, no blur) ---- */
+  .hero-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 24%;
+    transform: scale(1.04); opacity: 0; transition: opacity .35s ease; mask-image: linear-gradient(to bottom,#000 82%,transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom,#000 82%,transparent 100%); }
+  .hero-bg.show { opacity: 1; }
+  .grade1 { position: absolute; inset: 0; background: linear-gradient(103deg,#07070d 0%,rgba(7,7,13,.88) 24%,rgba(7,7,13,.35) 48%,transparent 74%); }
+  .grade2 { position: absolute; inset: 0; background: linear-gradient(to top,#07070d 30%,rgba(7,7,13,.45) 50%,transparent 72%); }
+  .tint { position: absolute; inset: 0; background: radial-gradient(75% 60% at 22% 28%, rgba(var(--accent),.28), transparent 60%); opacity: .55; }
+
+  /* ---- top bar ---- */
+  .topbar { position: absolute; top: 0; left: 0; right: 0; z-index: 30; display: flex; align-items: center;
+    gap: 40px; padding: 38px 64px; }
+  .brand { display: flex; align-items: center; gap: 16px; font-family: "Marquee Wordmark", "Sora", sans-serif; font-weight: 600; font-size: 20px; letter-spacing: 5px; }
+  .brand img { width: 46px; height: 46px; border-radius: 11px; }
+  .nav { display: flex; flex: 1; gap: 10px; align-items: center; }
+  .nav .spacer { flex: 1; }
+  .navitem { display: inline-flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; color: rgba(255,255,255,.46);
+    padding: 10px 20px; border-radius: 999px; white-space: nowrap; transition: color .2s, background .2s, transform .2s, box-shadow .2s; }
+  .navitem svg { width: 17px; height: 17px; }
+  .navitem.active { color: rgba(255,255,255,.95); }
+  .navitem.on { color: #000; background: #fff; transform: scale(1.06); box-shadow: 0 10px 34px rgba(255,255,255,.28); }
+
+  /* ---- hero info ---- */
+  .hero { position: absolute; left: 64px; top: 15%; z-index: 20; max-width: 46%; }
+  .hero .hlogo { max-height: 150px; max-width: 560px; object-fit: contain; filter: drop-shadow(0 12px 40px rgba(0,0,0,.9)); }
+  .hero h1 { font-family: "Sora", "Manrope", sans-serif; font-size: 60px; font-weight: 800; line-height: .98; letter-spacing: -1px; text-shadow: 0 6px 40px rgba(0,0,0,.95); }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 18px; font-size: 17px; font-weight: 600; color: rgba(255,255,255,.82); }
+  .badge { background: var(--glass); box-shadow: var(--shine); border-radius: 6px; padding: 3px 10px; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 2px; }
+  .star { color: #f5c518; }
+  .dot { opacity: .3; }
+  .summary { margin-top: 16px; max-width: 560px; font-size: 17px; line-height: 1.5; color: rgba(255,255,255,.66);
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .actions { display: flex; gap: 16px; margin-top: 26px; }
+  .btn { display: inline-flex; align-items: center; gap: 10px; border-radius: 999px; padding: 15px 34px; font-size: 18px; font-weight: 800;
+    background: var(--glass); border: 1px solid var(--line); box-shadow: var(--shine); transition: transform .15s, background .15s, box-shadow .15s; }
+  .btn.primary { background: #fff; color: #000; border-color: transparent; }
+  .btn.on { transform: scale(1.07); }
+  .btn.on.primary { box-shadow: 0 16px 50px rgba(var(--accent),.6); }
+  .btn.on:not(.primary) { background: rgba(255,255,255,.3); }
+
+  /* ---- shelf of rows ---- */
+  .shelf { position: absolute; left: 0; right: 0; bottom: 0; z-index: 20; height: 42%; overflow: hidden;
+    -webkit-mask-image: linear-gradient(to bottom,transparent,#000 7%,#000 94%,transparent);
+    mask-image: linear-gradient(to bottom,transparent,#000 7%,#000 94%,transparent); }
+  .stack { position: relative; display: flex; flex-direction: column; gap: 30px; padding: 16px 64px 40px;
+    transition: transform .25s cubic-bezier(.2,.8,.2,1); will-change: transform; }
+  .rtitle { font-size: 21px; font-weight: 700; letter-spacing: -.3px; margin-bottom: 14px; color: rgba(255,255,255,.45); transition: color .15s; }
+  .rtitle.active { color: rgba(255,255,255,.96); }
+  .rail { position: relative; display: flex; align-items: flex-end; gap: 22px; overflow: hidden; padding-top: 10px; }
+
+  .card { position: relative; flex: 0 0 auto; border-radius: 16px; overflow: hidden; background: #14141c;
+    transition: transform .2s cubic-bezier(.22,.9,.24,1), box-shadow .2s; }
+  .card .cimg { width: 100%; height: 100%; object-fit: cover; }
+  .card.poster { width: 168px; height: 252px; }
+  .card.land { width: 320px; height: 180px; }
+  .card.on { transform: scale(1.1) translateY(-10px); box-shadow: 0 30px 70px rgba(var(--accent),.5), 0 16px 40px rgba(0,0,0,.6); z-index: 5; }
+  .card.land.on { transform: scale(1.06) translateY(-8px); }
+  .card:not(.on) { opacity: .62; }
+  .cgrad { position: absolute; inset: 0; background: linear-gradient(to top,rgba(0,0,0,.85),transparent 55%); }
+  .clogo { position: absolute; left: 14px; bottom: 14px; max-width: 72%; max-height: 46px; object-fit: contain; object-position: left bottom; filter: drop-shadow(0 2px 8px rgba(0,0,0,.9)); }
+  .prog { position: absolute; left: 0; bottom: 0; height: 5px; background: rgb(var(--accent)); }
+  .rank { position: absolute; left: 6px; bottom: 4px; font-size: 56px; font-weight: 900; color: rgba(255,255,255,.9); text-shadow: 0 2px 10px rgba(0,0,0,.8); -webkit-text-stroke: 2px rgba(0,0,0,.4); }
+  .nsbadge { position: absolute; left: 10px; top: 10px; background: rgba(139,108,255,.94); color: #fff; font-size: 11px; font-weight: 800;
+    text-transform: uppercase; letter-spacing: .4px; padding: 3px 9px; border-radius: 999px; z-index: 2; }
+  .ctitle { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px; font-size: 13px; font-weight: 700; text-align: center;
+    background: linear-gradient(to top,rgba(0,0,0,.9),transparent); display: none; }
+  .card.notext .ctitle { display: block; }
+
+  .hint { position: absolute; right: 64px; bottom: 22px; z-index: 30; font-size: 14px; font-weight: 600; color: rgba(255,255,255,.62);
+    background: var(--glass-solid); border: 1px solid var(--line); box-shadow: var(--shine); border-radius: 999px; padding: 8px 18px; }
+  .grade0 { position: absolute; left: 0; right: 0; top: 0; height: 190px; background: linear-gradient(to bottom, rgba(7,7,13,.82), rgba(7,7,13,.4) 55%, transparent); }
+
+  /* ---- pin ---- */
+  .pin { position: fixed; inset: 0; display: grid; place-items: center; z-index: 60;
+    background: radial-gradient(70% 60% at 50% 30%, rgba(var(--accent),.2), transparent 65%), var(--ink); }
+  .pinbox { text-align: center; width: 320px; }
+  .pindots { display: flex; justify-content: center; gap: 14px; margin: 22px 0 30px; }
+  .pindot { width: 15px; height: 15px; border-radius: 50%; background: rgba(255,255,255,.14); }
+  .pindot.f { background: rgb(var(--accent)); box-shadow: 0 0 12px rgb(var(--accent)); }
+  .keys { display: grid; grid-template-columns: repeat(3,1fr); gap: 14px; }
+  .key { height: 70px; border-radius: 18px; font-size: 26px; font-weight: 700; background: var(--glass);
+    display: grid; place-items: center; border: 1px solid var(--line); box-shadow: var(--shine); transition: transform .12s, box-shadow .12s, background .12s; }
+  .key.ok { background: linear-gradient(135deg,rgb(var(--accent)),#d16bff); }
+  .key.on { transform: scale(1.07); background: rgba(255,255,255,.16); box-shadow: 0 0 0 3px rgb(var(--accent)); }
+  .pinerr { margin-top: 18px; height: 20px; color: #ff5d6c; font-weight: 700; font-size: 14px; }
+
+  /* ---- grid (library picker, collection, search) ---- */
+  .page { position: absolute; inset: 0; z-index: 40; overflow: hidden;
+    background: radial-gradient(120% 80% at 12% 0%, rgba(var(--accent),.16), transparent 58%), var(--ink); }
+  .ptitle { position: absolute; top: 46px; left: 64px; font-family: "Sora", "Manrope", sans-serif; font-size: 34px; font-weight: 800; letter-spacing: -.5px; z-index: 2; }
+  .grid { position: absolute; top: 120px; left: 0; right: 0; bottom: 0; overflow: hidden; padding: 0 64px; }
+  .gstack { display: flex; flex-wrap: wrap; gap: 28px; transition: transform .25s ease; will-change: transform; align-content: flex-start; }
+  .tile { flex: 0 0 auto; border-radius: 16px; overflow: hidden; background: #14141c; position: relative;
+    transition: transform .2s, box-shadow .2s; }
+  .tile.on { transform: scale(1.09); box-shadow: 0 24px 60px rgba(var(--accent),.5); z-index: 3; }
+  .tile:not(.on) { opacity: .64; }
+  .tile.poster { width: 180px; height: 270px; }
+  .tile img { width: 100%; height: 100%; object-fit: cover; }
+  .libtile { width: 300px; height: 150px; display: grid; place-items: center; font-size: 26px; font-weight: 800;
+    background: var(--glass); border: 1px solid var(--line); box-shadow: var(--shine); }
+
+  /* ---- next-season badge (show detail) ---- */
+  .returning { display: inline-block; margin-top: 16px; padding: 9px 18px; border-radius: 11px; font-size: 18px; font-weight: 800;
+    background: var(--glass); border: 1px solid var(--line); color: rgba(255,255,255,.7); }
+  .returning.coming { background: rgba(var(--accent),.24); color: #fff; box-shadow: inset 0 0 0 1px rgba(var(--accent),.55); }
+
+  /* ---- search ---- */
+  .skey { height: 62px; border-radius: 12px; background: var(--glass); font-size: 22px; font-weight: 700;
+    display: grid; place-items: center; border: 1px solid var(--line); box-shadow: var(--shine); transition: transform .12s, background .12s, box-shadow .12s; }
+  .skey.on { transform: scale(1.08); background: rgba(255,255,255,.18); box-shadow: 0 0 0 3px rgb(var(--accent)); }
+
+  .fade { animation: fade .3s ease both; }
+  @keyframes fade { from { opacity: 0 } to { opacity: 1 } }
+  @media (prefers-reduced-motion: reduce) { .fade, .hero-bg { animation: none; transition: none; } }
+
+  .spin { position: fixed; inset: 0; display: grid; place-items: center; z-index: 50; }
+  .spin i { width: 44px; height: 44px; border-radius: 50%; border: 3px solid rgba(255,255,255,.15); border-top-color: rgb(var(--accent)); animation: sp 1s linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg) } }
+
+  .toast { position: fixed; left: 50%; bottom: 60px; transform: translateX(-50%); z-index: 70; background: var(--glass-solid);
+    border: 1px solid var(--line); box-shadow: var(--shine), 0 30px 80px -12px rgba(0,0,0,.7); border-radius: 14px; padding: 16px 26px; font-size: 18px; font-weight: 600; }
+
+  /* ---- player ---- */
+  .player { position: fixed; inset: 0; background: #000; z-index: 55; }
+  .player video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+  .pcontrols { position: absolute; left: 0; right: 0; bottom: 0; padding: 60px 64px 50px; z-index: 2;
+    background: linear-gradient(to top, rgba(0,0,0,.92), rgba(0,0,0,.4) 60%, transparent); opacity: 0; transition: opacity .25s; pointer-events: none; }
+  .pcontrols.show { opacity: 1; }
+  .ptitle2 { font-size: 26px; font-weight: 800; margin-bottom: 18px; }
+  .pbar { height: 6px; background: rgba(255,255,255,.25); border-radius: 3px; overflow: hidden; }
+  .pfill { height: 100%; width: 0%; background: rgb(var(--accent)); }
+  .ptime { display: flex; justify-content: space-between; margin-top: 12px; font-size: 16px; font-weight: 600; color: rgba(255,255,255,.82); font-variant-numeric: tabular-nums; }
+  .pcenter { position: absolute; inset: 0; display: grid; place-items: center; z-index: 2; pointer-events: none; }
+  .picon { min-width: 96px; height: 96px; padding: 0 14px; border-radius: 999px; background: rgba(0,0,0,.55); display: grid; place-items: center;
+    font-size: 40px; font-weight: 800; opacity: 0; transition: opacity .2s; }
+  .picon.show { opacity: 1; }
+  .pspin { position: absolute; inset: 0; display: grid; place-items: center; z-index: 3; pointer-events: none; }
+  .pspin i { width: 54px; height: 54px; border-radius: 50%; border: 4px solid rgba(255,255,255,.18); border-top-color: rgb(var(--accent)); animation: sp 1s linear infinite; }
+  .pspin.hide { display: none; }
+</style>
+</head>
+<body>
+<div id="app"><div class="spin"><i></i></div></div>
+
+<script>
+(function () {
+  "use strict";
+  var App = document.getElementById("app");
+
+  // ---------- tiny helpers ----------
+  function el(h) { var d = document.createElement("div"); d.innerHTML = h.trim(); return d.firstChild; }
+  function getJSON(u) { return fetch(u, { credentials: "same-origin" }).then(function (r) { return r.json(); }); }
+  function postJSON(u, b) { return fetch(u, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then(function (r) { return r.json(); }); }
+  function esc(s) { return (s == null ? "" : String(s)).replace(/[&<>"]/g, function (c) { return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]; }); }
+  function runtime(ms) { if (!ms) return ""; var m = Math.round(ms / 60000); if (m < 60) return m + "m"; return Math.floor(m / 60) + "h " + (m % 60) + "m"; }
+  function img(id, t) { return "/img?rk=" + id + "&t=" + t; }
+
+  var NAV = [
+    { label: "Libraries", act: "libraries" },
+    { label: "Home", act: "home" },
+    { label: "Live", act: "go", href: "/tv/live" },
+    { label: "Universes", act: "go", href: "/tv/universes" },
+    { label: "Search", act: "search", right: true }
+  ];
+  var LIBS = [
+    ["movies", "Movies"], ["shows", "TV Shows"], ["comedy", "Comedy"], ["documentaries", "Documentaries"],
+    ["anime", "Anime"], ["kids", "Kids"], ["kidstv", "Kids TV"], ["sports", "Sports"]
+  ];
+
+  // ---------- key handling (works with TV remote; matches e.key OR e.keyCode) ----------
+  var handler = null;
+  function onKey(e) {
+    var k = e.key || "", c = e.keyCode || 0, d = null;
+    if (k === "ArrowLeft" || c === 37) d = "l";
+    else if (k === "ArrowUp" || c === 38) d = "u";
+    else if (k === "ArrowRight" || c === 39) d = "r";
+    else if (k === "ArrowDown" || c === 40) d = "d";
+    else if (k === "Enter" || c === 13) d = "ok";
+    else if (k === "Backspace" || c === 8 || c === 10009) d = "back";
+    if (!d) return;
+    e.preventDefault();
+    if (handler) handler(d, e);
+  }
+  window.addEventListener("keydown", onKey);
+
+  function toast(msg) {
+    var t = el('<div class="toast">' + esc(msg) + '</div>'); document.body.appendChild(t);
+    setTimeout(function () { t.remove(); }, 1600);
+  }
+
+  // =====================================================================
+  //  BROWSE  (home + any library)  — hero on top, rows in the shelf
+  // =====================================================================
+  var B = null; // current browse state
+  function openBrowse(kind, label) {
+    App.innerHTML = '<div class="spin"><i></i></div>';
+    var url = kind ? ("/api/library/home?kind=" + encodeURIComponent(kind)) : "/api/home";
+    getJSON(url).then(function (data) { renderBrowse(data, kind, label); });
+  }
+
+  function cardHTML(it, style, idx) {
+    var land = style === "cine" || style === "continue" || style === "land" || style === "collections";
+    var prog = it.progress ? '<span class="prog" style="width:' + it.progress + '%"></span>' : "";
+    var ns = it.returningComing ? '<span class="nsbadge">New Season</span>' : "";
+    if (land) {
+      var logoRk = it.showRk || it.id;
+      return '<button class="card land" data-i="' + idx + '">' +
+        '<img class="cimg" loading="lazy" decoding="async" src="' + esc(it.still || it.art || img(it.showRk || it.id, "still")) + '" alt="" onerror="this.style.visibility=\'hidden\'">' +
+        '<span class="cgrad"></span>' + ns +
+        '<img class="clogo" loading="lazy" decoding="async" src="' + img(logoRk, "logo") + '" onerror="this.style.display=\'none\'">' +
+        prog + '</button>';
+    }
+    var rank = style === "top10" ? '<span class="rank">' + (idx + 1) + '</span>' : "";
+    var poster = it.poster || img(it.id, "thumb");
+    return '<button class="card poster" data-i="' + idx + '">' +
+      '<img class="cimg" loading="lazy" decoding="async" src="' + esc(poster) + '" alt="">' +
+      rank + ns + prog + '</button>';
+  }
+
+  function railStyle(r) { return r.style || (r.kind === "continue" ? "cine" : r.kind === "collections" ? "land" : "poster"); }
+  function railH(style) { return (style === "cine" || style === "continue" || style === "land" || style === "collections") ? 190 : 262; }
+  // Windowing: only the rows near focus actually hold card DOM. Off-window rails are emptied
+  // (but keep their reserved height), so a weak TV lays out ~5 rows of cards, never ~15.
+  function populateRail(ri) {
+    if (B.pop[ri]) return;
+    var r = B.rows[ri], style = railStyle(r);
+    var rail = B.rails[ri].querySelector(".rail");
+    rail.innerHTML = r.items.slice(0, 16).map(function (it, ci) { return cardHTML(it, style, ci); }).join("");
+    B.grid[ri + 2] = [].slice.call(rail.querySelectorAll(".card"));
+    B.pop[ri] = true;
+  }
+  function depopulateRail(ri) {
+    if (!B.pop[ri]) return;
+    B.rails[ri].querySelector(".rail").innerHTML = "";
+    B.grid[ri + 2] = []; B.pop[ri] = false;
+  }
+  function windowRows() {
+    var f = Math.max(0, B.fr - 2);
+    for (var ri = 0; ri < B.rows.length; ri++) {
+      if (ri >= f - 1 && ri <= f + 3) populateRail(ri); else depopulateRail(ri);
+    }
+  }
+
+  var NAVICON = {
+    Libraries: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.6"/></svg>',
+    Search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2" stroke-linecap="round"/></svg>'
+  };
+
+  function renderBrowse(data, kind, label) {
+    var hero0 = (data.hero && data.hero[0]) || null;
+    var rows = (data.rows || []).filter(function (r) { return r.items && r.items.length; });
+    var navActive = kind ? 0 : 1;
+
+    var navHTML = NAV.map(function (n, i) {
+      return (n.right ? '<div class="spacer"></div>' : "") +
+        '<div class="navitem' + (i === navActive ? " active" : "") + '" data-nav="' + i + '">' + (NAVICON[n.label] || "") + esc(n.label) + '</div>';
+    }).join("");
+
+    var rowsHTML = rows.map(function (r, ri) {
+      var style = railStyle(r);
+      // rails start EMPTY (windowed); reserve height so layout + scroll stay stable
+      return '<div class="rwrap" data-r="' + (ri + 2) + '"><div class="rtitle">' + esc(r.title) + '</div><div class="rail" style="min-height:' + railH(style) + 'px"></div></div>';
+    }).join("");
+
+    App.innerHTML =
+      '<img class="hero-bg" id="hbg" alt="">' +
+      '<div class="grade1"></div><div class="grade2"></div><div class="grade0"></div><div class="tint" id="tint"></div>' +
+      '<div class="topbar"><div class="brand"><img src="/marquee-mark-128.webp" alt="">MARQUEE</div><div class="nav">' + navHTML + '</div></div>' +
+      '<div class="hero" id="hero"><div id="herotext" class="fade"></div><div class="actions" id="heroact"></div></div>' +
+      '<div class="shelf"><div class="stack" id="stack">' + rowsHTML + '</div></div>' +
+      '<div class="hint">↑ ↓ ← →  ·  Enter  ·  Back</div>';
+
+    // build the focus grid: row0 = nav, row1 = hero actions, row2.. = rails
+    var navEls = [].slice.call(App.querySelectorAll(".navitem"));
+    var rails = [].slice.call(App.querySelectorAll(".rwrap"));
+    var grid = [navEls, []];                       // row0 = nav, row1 = hero actions
+    rails.forEach(function () { grid.push([]); });  // rails populated on demand (windowed)
+    var rowData = [null, null].concat(rows);
+
+    B = { data: data, kind: kind, hero0: hero0, rows: rows, grid: grid, rowData: rowData,
+          pop: {}, fr: hero0 ? 1 : 2, fc: 0, stack: App.querySelector("#stack"), rails: rails,
+          hbg: App.querySelector("#hbg"), txtEl: App.querySelector("#herotext"), actEl: App.querySelector("#heroact"),
+          heroTimer: 0, lastHeroId: null };
+    windowRows();               // build only the rows near the top/focus
+
+    renderHeroActions();        // Play / More Info — rendered ONCE, always act on hero0
+    renderHeroText(hero0);      // logo + meta + summary — updates as you browse
+    applyBrowseFocus(true);
+    updateHero(currentHeroItem(), true);
+    handler = browseKey;
+    // perf beacon: report how long (ms since page start) the TV took to render home,
+    // plus how many cards were built — shows up in the server access log.
+    try {
+      var ncards = App.querySelectorAll(".card").length;
+      fetch("/api/health?tvlite_render_ms=" + Math.round(performance.now()) + "&cards=" + ncards + "&rows=" + rows.length + "&build=" + (document.documentElement.getAttribute("data-build") || ""), { cache: "no-store" });
+    } catch (e) {}
+  }
+
+  function renderHeroActions() {
+    if (!B.hero0) { B.actEl.innerHTML = ""; B.grid[1] = []; return; }
+    B.actEl.innerHTML =
+      '<button class="btn primary" data-act="play">▶ Play</button>' +
+      '<button class="btn" data-act="info">More Info</button>';
+    B.grid[1] = [].slice.call(B.actEl.querySelectorAll(".btn"));
+  }
+
+  function renderHeroText(h) {
+    if (!h) { B.txtEl.innerHTML = ""; return; }
+    var logo = '<img class="hlogo" loading="eager" decoding="async" src="' + img(h.id, "logo") + '" onerror="this.outerHTML=\'<h1>' + esc(h.title).replace(/'/g, "\\'") + '</h1>\'">';
+    var meta = '<div class="meta"><span class="badge">' + (h.kind === "show" ? "Series" : "Film") + '</span>' +
+      (h.rating ? '<span class="dot">·</span><span class="star">★ ' + h.rating.toFixed(1) + '</span>' : "") +
+      (h.year ? '<span class="dot">·</span><span>' + h.year + '</span>' : "") +
+      (h.duration ? '<span class="dot">·</span><span>' + runtime(h.duration) + '</span>' : "") + '</div>';
+    var summ = h.summary ? '<div class="summary">' + esc(h.summary) + '</div>' : "";
+    B.txtEl.innerHTML = logo + meta + summ;
+    B.txtEl.classList.remove("fade"); void B.txtEl.offsetWidth; B.txtEl.classList.add("fade");
+  }
+
+  function currentHeroItem() {
+    if (B.fr >= 2) { var r = B.rowData[B.fr]; return (r && r.items[B.fc]) || B.hero0; }
+    return B.hero0;
+  }
+
+  function updateHero(it, now) {
+    if (!it) return;
+    if (it.id === B.lastHeroId && !now) return;
+    B.lastHeroId = it.id;
+    clearTimeout(B.heroTimer);
+    B.heroTimer = setTimeout(function () {
+      var src = img(it.id, "artmed");
+      var im = new Image();
+      im.onload = function () { B.hbg.src = src; B.hbg.classList.add("show"); };
+      im.onerror = function () {                     // a title that is not in the library yet: use its own picture
+        var alt = it.artMobile || it.art || it.backdrop;
+        if (alt && alt !== src) { B.hbg.src = alt; B.hbg.classList.add("show"); } else B.hbg.classList.remove("show");
+      };
+      im.src = src;
+      renderHeroText(it);       // show the focused title's logo/meta/summary (Play still = hero0)
+    }, now ? 0 : 150);
+  }
+
+  function clearOn() {
+    var p = App.querySelector(".card.on, .navitem.on, .btn.on"); // single current
+    // clear all possibles cheaply
+    var els = App.querySelectorAll(".on");
+    for (var i = 0; i < els.length; i++) els[i].classList.remove("on");
+    var rt = App.querySelector(".rtitle.active"); if (rt) rt.classList.remove("active");
+  }
+
+  function applyBrowseFocus(instant) {
+    clearOn();
+    var row = B.grid[B.fr] || [];
+    if (B.fc >= row.length) B.fc = Math.max(0, row.length - 1);
+    var elx = row[B.fc];
+    if (!elx) return;
+    elx.classList.add("on");
+    // vertical: slide the stack so the focused rail sits near the shelf top
+    if (B.fr >= 2) {
+      var w = B.rails[B.fr - 2];
+      if (w) {
+        w.querySelector(".rtitle").classList.add("active");
+        B.stack.style.transform = "translateY(" + (-(w.offsetTop - 6)) + "px)";
+        // horizontal: centre the focused card in its rail
+        var rail = w.querySelector(".rail");
+        var c = elx;
+        rail.scrollLeft = c.offsetLeft - (rail.clientWidth - c.offsetWidth) / 2;
+      }
+    } else {
+      B.stack.style.transform = "translateY(0px)";
+    }
+  }
+
+  function browseKey(d) {
+    if (d === "back") { if (B.kind) openBrowse(null); return; }
+    if (d === "ok") return browseEnter();
+    var fr = B.fr, fc = B.fc;
+    if (d === "u") fr--;
+    else if (d === "d") fr++;
+    else if (d === "l") fc--;
+    else if (d === "r") fc++;
+    fr = Math.max(0, Math.min(fr, B.grid.length - 1));
+    var row = B.grid[fr] || [];
+    if (!row.length) { // skip empty hero-actions row when no hero
+      if (d === "d") fr = Math.min(fr + 1, B.grid.length - 1);
+      else if (d === "u") fr = Math.max(fr - 1, 0);
+      row = B.grid[fr] || [];
+    }
+    fc = Math.max(0, Math.min(fc, row.length - 1));
+    if (fr === B.fr && fc === B.fc) return;
+    var rowChanged = fr !== B.fr;
+    B.fr = fr; B.fc = fc;
+    if (rowChanged) windowRows();   // keep only the rows near focus built
+    applyBrowseFocus();
+    updateHero(currentHeroItem());
+  }
+
+  function browseEnter() {
+    if (B.fr === 0) { // nav
+      var n = NAV[B.fc];
+      if (!n) return;
+      if (n.act === "home") openBrowse(null);
+      else if (n.act === "libraries") openLibraries();
+      else if (n.act === "search") openSearch();
+      else if (n.act === "go") location.href = n.href;
+      else toast(n.label + " — coming soon in fast mode");
+      return;
+    }
+    if (B.fr === 1) { // hero actions
+      if (!B.hero0) return;
+      if (B.fc === 0) play(B.hero0.id, B.hero0.title); else openDetail(B.hero0.id);
+      return;
+    }
+    var r = B.rowData[B.fr]; var it = r && r.items[B.fc];
+    if (!it) return;
+    var style = r.style || (r.kind === "continue" ? "cine" : r.kind === "collections" ? "land" : "poster");
+    if (it.isCollection) openCollection(it.id, it.title);
+    else if (it.isUniverse) toast("Universes — coming soon in fast mode");
+    else if (style === "cine" || r.kind === "continue") play(it.id, it.show || it.title);
+    else openDetail(it.id);
+  }
+
+  // =====================================================================
+  //  DETAIL
+  // =====================================================================
+  var D = null;
+  function openDetail(id, seed) {
+    // paint the backdrop immediately (we already have the art), so the page feels instant
+    // while /api/item (~100ms) fetches the cast + full meta; then renderDetail fills it in.
+    App.innerHTML =
+      '<img class="hero-bg show" style="mask-image:linear-gradient(to bottom,#000 58%,transparent 100%);-webkit-mask-image:linear-gradient(to bottom,#000 58%,transparent 100%)" src="' + img(id, "artmed") + '" alt="">' +
+      '<div class="grade1"></div><div class="grade2"></div>' +
+      '<div class="hero" style="top:19%;max-width:56%"><img class="hlogo" loading="eager" src="' + img(id, "logo") + '" onerror="this.style.display=\'none\'"></div>' +
+      '<div class="spin" style="place-items:end center;padding-bottom:60px"><i></i></div>';
+    getJSON("/api/item?id=" + encodeURIComponent(id)).then(function (it) { renderDetail(it); });
+  }
+  function renderDetail(it) {
+    if (!it || it.error) { toast("Couldn't load that title"); return; }
+    var cast = (it.cast || []).filter(function (c) { return c.thumb; }).slice(0, 8);
+    var actions = it.kind === "show" ? ["Play", "Episodes"] : ["Play", "More Info"];
+    var metaBits = [];
+    if (it.rating) metaBits.push('<span class="star">★ ' + it.rating.toFixed(1) + '</span>');
+    if (it.year) metaBits.push('<span>' + it.year + '</span>');
+    if (it.duration) metaBits.push('<span>' + runtime(it.duration) + '</span>');
+    if (it.contentRating) metaBits.push('<span class="badge">' + esc(it.contentRating) + '</span>');
+    (it.genres || []).slice(0, 3).forEach(function (g) { metaBits.push('<span class="badge">' + esc(g) + '</span>'); });
+
+    var castHTML = cast.map(function (c, i) {
+      return '<div class="castc" data-ci="' + i + '" style="flex:0 0 auto;width:104px;text-align:center">' +
+        '<div class="castimg" style="width:104px;height:104px;border-radius:50%;overflow:hidden;outline:2px solid rgba(255,255,255,.1);transition:transform .2s,outline .2s,box-shadow .2s">' +
+        '<img loading="lazy" decoding="async" src="' + esc(c.thumb) + '" style="width:100%;height:100%;object-fit:cover"></div>' +
+        '<div style="margin-top:9px;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(c.name) + '</div>' +
+        '<div style="font-size:12px;color:rgba(255,255,255,.42);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(c.role || "") + '</div></div>';
+    }).join("");
+
+    App.innerHTML =
+      '<img class="hero-bg show" style="mask-image:linear-gradient(to bottom,#000 58%,transparent 100%);-webkit-mask-image:linear-gradient(to bottom,#000 58%,transparent 100%)" src="' + img(it.id, "artmed") + '" alt="">' +
+      '<div class="grade1"></div><div class="grade2"></div>' +
+      '<div class="hero fade" style="top:19%;max-width:56%">' +
+        '<img class="hlogo" loading="eager" decoding="async" src="' + img(it.id, "logo") + '" onerror="this.outerHTML=\'<h1>' + esc(it.title).replace(/'/g, "\\'") + '</h1>\'">' +
+        '<div class="meta">' + metaBits.join('<span class="dot">·</span>') + '</div>' +
+        (it.showStatus && it.showStatus.returning ? '<div class="returning' + (it.showStatus.coming ? ' coming' : '') + '">' + (it.showStatus.coming ? '▸ ' : '') + esc(it.showStatus.returning) + '</div>' : "") +
+        (it.summary ? '<div class="summary" style="font-size:19px;-webkit-line-clamp:3;max-width:700px">' + esc(it.summary) + '</div>' : "") +
+        '<div class="actions">' + actions.map(function (a, i) { return '<button class="btn' + (i === 0 ? " primary" : "") + '" data-act="' + i + '">' + (i === 0 ? "▶ " : "") + esc(a) + '</button>'; }).join("") + '</div>' +
+        (cast.length ? '<div style="margin-top:36px"><div style="font-size:15px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:rgba(255,255,255,.5);margin-bottom:14px">Cast</div><div style="display:flex;gap:26px" id="castrow">' + castHTML + '</div></div>' : "") +
+      '</div>' +
+      '<div class="hint">← →  ·  Enter  ·  Back to return</div>';
+
+    var acts = [].slice.call(App.querySelectorAll(".actions .btn"));
+    var casts = [].slice.call(App.querySelectorAll(".castc"));
+    D = { it: it, row0: acts, row1: casts, fr: 0, fc: 0 };
+    applyDetailFocus();
+    handler = detailKey;
+  }
+  function applyDetailFocus() {
+    App.querySelectorAll(".btn.on").forEach && App.querySelectorAll(".btn.on").forEach(function (e) { e.classList.remove("on"); });
+    [].forEach.call(App.querySelectorAll(".btn"), function (e) { e.classList.remove("on"); });
+    [].forEach.call(App.querySelectorAll(".castimg"), function (e) { e.style.transform = "scale(1)"; e.style.outline = "2px solid rgba(255,255,255,.1)"; e.style.boxShadow = "none"; });
+    if (D.fr === 0) { var b = D.row0[D.fc]; if (b) b.classList.add("on"); }
+    else { var c = D.row1[D.fc]; if (c) { var im = c.querySelector(".castimg"); im.style.transform = "scale(1.1)"; im.style.outline = "2px solid #fff"; im.style.boxShadow = "0 16px 40px rgba(var(--accent),.5)"; c.scrollIntoView({ block: "nearest", inline: "center" }); } }
+  }
+  function detailKey(d) {
+    if (d === "back") return history.length > 1 ? window.history.back() : openBrowse(B ? B.kind : null);
+    if (d === "ok") {
+      if (D.fr === 0) { if (D.fc === 0) play(D.it.id, D.it.title); else openDetail(D.it.id); }
+      return;
+    }
+    var fr = D.fr, fc = D.fc;
+    if (d === "d" && D.row1.length) { fr = 1; fc = Math.min(fc, D.row1.length - 1); }
+    else if (d === "u") { fr = 0; fc = Math.min(fc, D.row0.length - 1); }
+    else if (d === "l") fc--;
+    else if (d === "r") fc++;
+    var row = fr === 0 ? D.row0 : D.row1;
+    fc = Math.max(0, Math.min(fc, row.length - 1));
+    D.fr = fr; D.fc = fc; applyDetailFocus();
+  }
+
+  // =====================================================================
+  //  GRID pages — libraries picker + collection
+  // =====================================================================
+  var G = null;
+  function openLibraries() {
+    App.innerHTML =
+      '<div class="page fade"><div class="ptitle">Libraries</div><div class="grid"><div class="gstack" id="gs">' +
+      LIBS.map(function (l, i) { return '<button class="tile libtile" data-i="' + i + '">' + esc(l[1]) + '</button>'; }).join("") +
+      '</div></div><div class="hint">Enter · Back</div></div>';
+    gridInit([].slice.call(App.querySelectorAll(".tile")), 4, function (i) { openBrowse(LIBS[i][0], LIBS[i][1]); }, function () { openBrowse(B ? B.kind : null); });
+  }
+  function openCollection(id, title) {
+    App.innerHTML = '<div class="spin"><i></i></div>';
+    getJSON("/api/collection?id=" + encodeURIComponent(id)).then(function (d) {
+      var items = d.items || [];
+      App.innerHTML =
+        '<div class="page fade"><div class="ptitle">' + esc(title || d.title || "Collection") + '</div><div class="grid"><div class="gstack" id="gs">' +
+        items.map(function (it, i) { return '<button class="tile poster" data-i="' + i + '"><img loading="lazy" decoding="async" src="' + esc(it.poster || img(it.id, "thumb")) + '"></button>'; }).join("") +
+        '</div></div><div class="hint">Enter · Back</div></div>';
+      gridInit([].slice.call(App.querySelectorAll(".tile")), 7, function (i) { openDetail(items[i].id); }, function () { openBrowse(B ? B.kind : null); });
+    });
+  }
+  function gridInit(tiles, perRow, onEnter, onBack) {
+    G = { tiles: tiles, per: perRow, i: 0, onEnter: onEnter, onBack: onBack, stack: App.querySelector("#gs") };
+    applyGridFocus(); handler = gridKey;
+  }
+  function applyGridFocus() {
+    G.tiles.forEach(function (t) { t.classList.remove("on"); });
+    var t = G.tiles[G.i]; if (!t) return; t.classList.add("on");
+    var top = t.offsetTop;
+    G.stack.style.transform = "translateY(" + (-Math.max(0, top - 10)) + "px)";
+  }
+  function gridKey(d) {
+    if (d === "back") return G.onBack();
+    if (d === "ok") return G.onEnter(G.i);
+    var i = G.i, per = G.per, n = G.tiles.length;
+    if (d === "l" && i % per > 0) i--;
+    else if (d === "r" && i % per < per - 1 && i + 1 < n) i++;
+    else if (d === "u" && i - per >= 0) i -= per;
+    else if (d === "d" && i + per < n) i += per;
+    if (i === G.i) return; G.i = i; applyGridFocus();
+  }
+
+  // =====================================================================
+  //  SEARCH — on-screen keyboard (D-pad) + live results grid
+  // =====================================================================
+  var S = null;
+  var KBW = 7;
+  function openSearch() {
+    var chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".split("").concat(["SPACE", "DEL", "CLR"]);
+    var kbHTML = chars.map(function (k) {
+      var label = k === "SPACE" ? "␣" : k === "DEL" ? "⌫" : k === "CLR" ? "Clr" : k;
+      return '<button class="skey" data-k="' + esc(k) + '" style="grid-column:span ' + (k === "SPACE" ? 2 : 1) + '">' + label + '</button>';
+    }).join("");
+    App.innerHTML =
+      '<div class="page fade">' +
+      '<div style="position:absolute;top:44px;left:64px;right:64px;z-index:2"><div style="font-size:32px;font-weight:800">Search</div>' +
+      '<div id="sq" style="margin-top:10px;font-size:24px;font-weight:700;color:rgba(255,255,255,.5);min-height:32px">Type to search…</div></div>' +
+      '<div style="position:absolute;left:64px;top:160px;width:540px"><div style="display:grid;grid-template-columns:repeat(' + KBW + ',1fr);gap:10px">' + kbHTML + '</div></div>' +
+      '<div class="grid" style="left:640px;top:160px;padding:0 64px 0 0"><div class="gstack" id="sgs"></div></div>' +
+      '<div class="hint">Type · →/↓ to results · Enter · Back</div></div>';
+    S = { q: "", area: "kb", kbI: 0, resI: 0, results: [], resEls: [],
+          keyEls: [].slice.call(App.querySelectorAll(".skey")), gs: document.getElementById("sgs"),
+          qEl: document.getElementById("sq"), searchT: 0 };
+    applySearchFocus();
+    handler = searchKey;
+  }
+  function applySearchFocus() {
+    S.keyEls.forEach(function (e) { e.classList.remove("on"); });
+    S.resEls.forEach(function (e) { e.classList.remove("on"); });
+    if (S.area === "kb") { var k = S.keyEls[S.kbI]; if (k) k.classList.add("on"); }
+    else { var t = S.resEls[S.resI]; if (t) { t.classList.add("on"); t.parentNode.style.transform = "translateY(" + (-Math.max(0, t.offsetTop - 10)) + "px)"; } }
+  }
+  function pressKey(k) {
+    if (k === "DEL") S.q = S.q.slice(0, -1);
+    else if (k === "CLR") S.q = "";
+    else if (k === "SPACE") S.q += " ";
+    else S.q += k;
+    S.qEl.textContent = S.q || "Type to search…";
+    S.qEl.style.color = S.q ? "#fff" : "rgba(255,255,255,.5)";
+    clearTimeout(S.searchT);
+    if (S.q.trim().length >= 2) S.searchT = setTimeout(doSearch, 250);
+    else { S.results = []; S.resEls = []; S.gs.innerHTML = ""; }
+  }
+  function doSearch() {
+    var q = S.q.trim();
+    getJSON("/api/search?q=" + encodeURIComponent(q)).then(function (d) {
+      var items = (d.items || []).slice(0, 24);
+      S.results = items;
+      S.gs.innerHTML = items.map(function (it, i) { return '<button class="tile poster" data-i="' + i + '"><img loading="lazy" decoding="async" src="' + esc(it.poster || img(it.id, "thumb")) + '"></button>'; }).join("");
+      S.resEls = [].slice.call(S.gs.querySelectorAll(".tile"));
+      if (S.area === "res") { S.resI = 0; applySearchFocus(); }
+    }).catch(function () {});
+  }
+  function searchKey(d) {
+    if (d === "back") return openBrowse(null);
+    if (S.area === "kb") {
+      if (d === "ok") { pressKey(S.keyEls[S.kbI].getAttribute("data-k")); return; }
+      var r = Math.floor(S.kbI / KBW), c = S.kbI % KBW, n = S.keyEls.length;
+      if (d === "l") c = Math.max(0, c - 1);
+      else if (d === "r") { if (c === KBW - 1 && S.resEls.length) { S.area = "res"; S.resI = 0; applySearchFocus(); return; } c = Math.min(KBW - 1, c + 1); }
+      else if (d === "u") r = Math.max(0, r - 1);
+      else if (d === "d") { if ((r + 1) * KBW + c >= n && S.resEls.length) { S.area = "res"; S.resI = 0; applySearchFocus(); return; } r = r + 1; }
+      S.kbI = Math.min(r * KBW + c, n - 1); applySearchFocus();
+    } else {
+      var per = 6, i = S.resI, m = S.resEls.length;
+      if (d === "ok") { var it = S.results[S.resI]; if (it) openDetail(it.id); return; }
+      if (d === "l") { if (i % per === 0) { S.area = "kb"; applySearchFocus(); return; } i--; }
+      else if (d === "r") { if (i % per < per - 1 && i + 1 < m) i++; }
+      else if (d === "u") { if (i - per < 0) { S.area = "kb"; applySearchFocus(); return; } i -= per; }
+      else if (d === "d") { if (i + per < m) i += per; }
+      S.resI = Math.max(0, Math.min(i, m - 1)); applySearchFocus();
+    }
+  }
+
+  // =====================================================================
+  //  PLAYER  — native HLS (Samsung TVs play /hls m3u8 directly, no hls.js),
+  //            with a /stream direct-play fallback. Stays in the fast app.
+  // =====================================================================
+  var PL = null;
+  function fmt(s) {
+    s = Math.max(0, Math.floor(s || 0));
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+    return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0");
+  }
+  function play(id, title) {
+    App.innerHTML =
+      '<div class="player">' +
+      '<video id="vid" autoplay playsinline></video>' +
+      '<div class="pspin" id="pspin"><i></i></div>' +
+      '<div class="pcenter"><div class="picon" id="picon"></div></div>' +
+      '<div class="pcontrols show" id="pctl"><div class="ptitle2">' + esc(title || "") + '</div>' +
+      '<div class="pbar"><div class="pfill" id="pfill"></div></div>' +
+      '<div class="ptime"><span id="pcur">0:00</span><span id="pdur">0:00</span></div></div></div>';
+    var v = document.getElementById("vid");
+    var fill = document.getElementById("pfill"), cur = document.getElementById("pcur"), pdur = document.getElementById("pdur");
+    var ctl = document.getElementById("pctl"), spin = document.getElementById("pspin"), picn = document.getElementById("picon");
+    var dur = 0, resume = 0, hideT = 0, triedStream = false;
+    function showCtl() { ctl.classList.add("show"); clearTimeout(hideT); hideT = setTimeout(function () { ctl.classList.remove("show"); }, 3500); }
+    function flash(sym) { picn.textContent = sym; picn.classList.add("show"); setTimeout(function () { picn.classList.remove("show"); }, 600); }
+    function report(state) { try { fetch("/api/progress", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: id, time: v.currentTime || 0, duration: dur || v.duration || 0, state: state }), keepalive: true }); } catch (e) {} }
+    v.addEventListener("loadedmetadata", function () { if (resume > 2) { try { v.currentTime = resume; } catch (e) {} } });
+    v.addEventListener("playing", function () { spin.classList.add("hide"); });
+    v.addEventListener("waiting", function () { spin.classList.remove("hide"); });
+    v.addEventListener("timeupdate", function () {
+      var d = dur || v.duration || 0;
+      if (d) { fill.style.width = (v.currentTime / d * 100) + "%"; cur.textContent = fmt(v.currentTime); pdur.textContent = fmt(d); }
+    });
+    v.addEventListener("ended", function () { report("stopped"); exit(); });
+    v.addEventListener("error", function () { if (!triedStream) { triedStream = true; v.src = "/stream?id=" + id; v.load(); v.play().catch(function () {}); } });
+    var repInt = setInterval(function () { if (!v.paused && !v.ended) report("playing"); }, 10000);
+    function exit() { clearInterval(repInt); try { v.pause(); v.removeAttribute("src"); v.load(); } catch (e) {} PL = null; openBrowse(B ? B.kind : null); }
+
+    // fetch playinfo for resume + duration, then start the stream
+    getJSON("/api/playinfo?id=" + encodeURIComponent(id)).then(function (pi) {
+      dur = pi.duration || 0; resume = pi.resume || 0; if (dur) pdur.textContent = fmt(dur);
+      v.src = "/hls/" + id + "/master_a0.m3u8"; v.play().catch(function () {});
+    }).catch(function () { v.src = "/hls/" + id + "/master_a0.m3u8"; v.play().catch(function () {}); });
+
+    PL = { id: id };
+    handler = function (d) {
+      if (d === "back") { report("stopped"); exit(); return; }
+      showCtl();
+      if (d === "ok" || d === "u" || d === "d") { if (v.paused) { v.play(); flash("▶"); } else { v.pause(); report("paused"); flash("II"); } }
+      else if (d === "l") { v.currentTime = Math.max(0, (v.currentTime || 0) - 10); }
+      else if (d === "r") { v.currentTime = Math.min((dur || v.duration || 1e9), (v.currentTime || 0) + 10); }
+    };
+  }
+
+  // =====================================================================
+  //  PIN gate
+  // =====================================================================
+  var KEYS = ["1","2","3","4","5","6","7","8","9","del","0","ok"];
+  function showPin() {
+    var P = { pin: "", f: 4, busy: false };
+    function draw(err) {
+      App.innerHTML =
+        '<div class="pin"><div class="pinbox">' +
+        '<div style="font-size:26px;font-weight:800">MAR<b style="color:rgb(var(--accent))">Q</b>UEE</div>' +
+        '<div style="color:#8a8aa0;font-size:14px;margin-top:8px">Enter your PIN — use the D-pad + OK</div>' +
+        '<div class="pindots">' + Array.apply(null, Array(Math.max(4, P.pin.length))).map(function (_, i) { return '<span class="pindot' + (i < P.pin.length ? " f" : "") + '"></span>'; }).join("") + '</div>' +
+        '<div class="keys">' + KEYS.map(function (k, i) {
+          var inner = k === "del" ? "⌫" : k === "ok" ? "✓" : k;
+          return '<div class="key' + (k === "ok" ? " ok" : "") + (i === P.f ? " on" : "") + '" data-k="' + i + '">' + inner + '</div>';
+        }).join("") + '</div>' +
+        '<div class="pinerr">' + (err ? "Wrong PIN — try again" : "") + '</div>' +
+        '</div></div>';
+    }
+    function press(k) {
+      if (P.busy) return;
+      if (k === "del") { P.pin = P.pin.slice(0, -1); draw(); return; }
+      if (k === "ok") {
+        if (P.pin.length < 3) return;
+        P.busy = true;
+        postJSON("/api/login", { pin: P.pin }).then(function (r) {
+          P.busy = false;
+          if (r.ok) start();
+          else { P.pin = ""; draw(true); }
+        }).catch(function () { P.busy = false; P.pin = ""; draw(true); });
+        return;
+      }
+      if (P.pin.length < 8) P.pin += k; draw();
+    }
+    draw();
+    handler = function (d) {
+      if (d === "ok") return press(KEYS[P.f]);
+      if (d === "back") return press("del");
+      var col = P.f % 3, row = Math.floor(P.f / 3);
+      if (d === "l") col = Math.max(0, col - 1);
+      else if (d === "r") col = Math.min(2, col + 1);
+      else if (d === "u") row = Math.max(0, row - 1);
+      else if (d === "d") row = Math.min(3, row + 1);
+      P.f = row * 3 + col; draw();
+    };
+  }
+
+  // =====================================================================
+  //  auto-reload on new deploy (so the TV never needs a reinstall again)
+  // =====================================================================
+  (function autoReload() {
+    var mine = document.documentElement.getAttribute("data-build") || "";
+    function check() {
+      fetch("/tv", { cache: "no-store" }).then(function (r) { return r.text(); }).then(function (html) {
+        var m = html.match(/data-build="([^"]+)"/);
+        if (m && mine && m[1] !== mine) { window.location.reload(); return; }
+        if (m && !mine) mine = m[1];
+      }).catch(function () {});
+    }
+    // poll on a timer AND on resume, so a new deploy is picked up within ~20s no matter what
+    setInterval(check, 20000);
+    document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") check(); });
+    window.addEventListener("pageshow", check);
+  })();
+
+  // ---------- boot ----------
+  function start() { openBrowse(null); }
+  getJSON("/api/session").then(function (s) {
+    if (s && s.authed) start(); else showPin();
+  }).catch(function () { showPin(); });
+})();
+</script>
+</body>
+</html>

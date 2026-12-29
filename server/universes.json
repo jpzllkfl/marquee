@@ -1,0 +1,1971 @@
+[
+ {
+  "id": "star-wars",
+  "name": "Star Wars",
+  "hero": "A New Hope",
+  "accent": "#ffe81f",
+  "members": [
+   "The Acolyte",
+   "The Phantom Menace",
+   "Attack of the Clones",
+   "Star Wars: The Clone Wars",
+   "Tales of the Jedi",
+   "Revenge of the Sith",
+   "The Bad Batch",
+   "Solo: A Star Wars Story",
+   "Obi-Wan Kenobi",
+   "Andor",
+   "Star Wars Rebels",
+   "Rogue One",
+   "A New Hope",
+   "The Empire Strikes Back",
+   "Return of the Jedi",
+   "The Mandalorian",
+   "The Book of Boba Fett",
+   "Ahsoka",
+   "Skeleton Crew",
+   "Star Wars Resistance",
+   "The Force Awakens",
+   "The Last Jedi",
+   "The Rise of Skywalker",
+   "Star Wars: Visions",
+   "Young Jedi Adventures"
+  ],
+  "summary": "A galaxy far, far away, torn between the light and dark sides of the Force. Across generations, Jedi, Sith, smugglers and rebels battle a galactic tyranny — the saga of the Skywalker line and everyone caught in its orbit.",
+  "mode": "saga",
+  "chrono": [
+   "The Acolyte",
+   "Star Wars: Young Jedi Adventures",
+   "Star Wars: Episode I - The Phantom Menace",
+   "Star Wars: Episode II - Attack of the Clones",
+   "Star Wars: The Clone Wars",
+   "Star Wars: Episode III - Revenge of the Sith",
+   "Star Wars: The Bad Batch",
+   "Obi-Wan Kenobi",
+   "Andor",
+   "Rogue One: A Star Wars Story",
+   "Star Wars: Episode IV - A New Hope",
+   "Star Wars: Episode V - The Empire Strikes Back",
+   "Star Wars: Episode VI - Return of the Jedi",
+   "The Mandalorian",
+   "The Book of Boba Fett",
+   "Ahsoka",
+   "Star Wars: The Mandalorian and Grogu",
+   "Star Wars: Skeleton Crew",
+   "Star Wars: Episode VII - The Force Awakens",
+   "Star Wars: Episode VIII - The Last Jedi",
+   "Star Wars: The Rise Of Skywalker"
+  ],
+  "eras": [
+   {
+    "name": "The Original Trilogy",
+    "sub": "Where it all began",
+    "from": "Star Wars: Episode IV - A New Hope"
+   },
+   {
+    "name": "The Prequel Era",
+    "sub": "How the Republic fell — and the animated war inside it",
+    "from": "Star Wars: Episode I - The Phantom Menace"
+   },
+   {
+    "name": "The Disney Era",
+    "sub": "A new trilogy, and the first standalone films",
+    "from": "Star Wars: Episode VII - The Force Awakens"
+   },
+   {
+    "name": "The Streaming Era",
+    "sub": "Bounty hunters, spies and new Jedi",
+    "from": "The Mandalorian"
+   }
+  ],
+  "erasChrono": [
+   {
+    "name": "The High Republic",
+    "sub": "Centuries before the Skywalkers",
+    "from": "The Acolyte"
+   },
+   {
+    "name": "The Fall of the Republic",
+    "sub": "The Clone Wars, start to finish",
+    "from": "Star Wars: Episode I - The Phantom Menace"
+   },
+   {
+    "name": "The Age of the Empire",
+    "sub": "Under the Emperor's rule",
+    "from": "Star Wars: The Bad Batch"
+   },
+   {
+    "name": "The Galactic Civil War",
+    "sub": "The Rebellion strikes back",
+    "from": "Star Wars: Episode IV - A New Hope"
+   },
+   {
+    "name": "The New Republic",
+    "sub": "After the Empire fell",
+    "from": "The Mandalorian"
+   },
+   {
+    "name": "The Rise of the First Order",
+    "sub": "The last trilogy",
+    "from": "Star Wars: Episode VII - The Force Awakens"
+   }
+  ]
+ },
+ {
+  "id": "mcu",
+  "name": "Marvel Cinematic Universe",
+  "hero": "The Avengers",
+  "accent": "#ed1d24",
+  "members": [
+   "Captain America: The First Avenger",
+   "Captain Marvel",
+   "Iron Man",
+   "The Incredible Hulk",
+   "Thor",
+   "The Avengers",
+   "Iron Man 3",
+   "Thor: The Dark World",
+   "Captain America: The Winter Soldier",
+   "Guardians of the Galaxy",
+   "Avengers: Age of Ultron",
+   "Ant-Man",
+   "Captain America: Civil War",
+   "Black Widow",
+   "Black Panther",
+   "Spider-Man: Homecoming",
+   "Doctor Strange",
+   "Thor: Ragnarok",
+   "Ant-Man and the Wasp",
+   "Avengers: Infinity War",
+   "Avengers: Endgame",
+   "Loki",
+   "WandaVision",
+   "The Falcon and the Winter Soldier",
+   "What If...?",
+   "Shang-Chi and the Legend of the Ten Rings",
+   "Eternals",
+   "Spider-Man: Far From Home",
+   "Spider-Man: No Way Home",
+   "Hawkeye",
+   "Moon Knight",
+   "Ms. Marvel",
+   "Doctor Strange in the Multiverse of Madness",
+   "Thor: Love and Thunder",
+   "She-Hulk",
+   "Werewolf by Night",
+   "Black Panther: Wakanda Forever",
+   "Guardians of the Galaxy Vol. 3",
+   "Secret Invasion",
+   "The Marvels",
+   "Echo",
+   "Deadpool & Wolverine",
+   "Agatha All Along",
+   "Ironheart",
+   "Captain America: Brave New World",
+   "Thunderbolts",
+   "The Fantastic Four",
+   "Marvel's Agents of S.H.I.E.L.D.",
+   "Marvel's Agent Carter",
+   "Marvel's Daredevil",
+   "Marvel's Jessica Jones",
+   "Marvel's Luke Cage",
+   "Marvel's Iron Fist",
+   "Marvel's The Punisher",
+   "Marvel's Inhumans",
+   "Marvel's Runaways",
+   "Marvel's Cloak & Dagger",
+   "Daredevil: Born Again"
+  ],
+  "summary": "Earth's Mightiest Heroes in one interconnected saga. From a billionaire in an iron suit to gods, wizards and cosmic guardians, dozens of heroes collide across the Infinity and Multiverse Sagas against threats no single one could survive — every film and every series.",
+  "logoSrc": {
+   "company": 7505
+  },
+  "mode": "saga",
+  "chrono": [
+   "Captain America: The First Avenger",
+   "Marvel's Agent Carter",
+   "Captain Marvel",
+   "Iron Man",
+   "Iron Man 2",
+   "The Incredible Hulk",
+   "Thor",
+   "The Avengers",
+   "Marvel's Agents of S.H.I.E.L.D.",
+   "Iron Man 3",
+   "Thor: The Dark World",
+   "Captain America: The Winter Soldier",
+   "Guardians of the Galaxy",
+   "Guardians of the Galaxy: Vol. 2",
+   "Marvel's Daredevil",
+   "Avengers: Age of Ultron",
+   "Marvel's Jessica Jones",
+   "Ant-Man",
+   "Captain America: Civil War",
+   "Marvel's Luke Cage",
+   "Marvel's Iron Fist",
+   "Marvel's The Punisher",
+   "Black Widow",
+   "Black Panther",
+   "Spider-Man: Homecoming",
+   "Doctor Strange",
+   "Marvel's Inhumans",
+   "Marvel's Runaways",
+   "Marvel's Cloak & Dagger",
+   "Thor: Ragnarok",
+   "Ant-Man and the Wasp",
+   "Avengers: Infinity War",
+   "Avengers: Endgame",
+   "Loki",
+   "WandaVision",
+   "The Falcon and The Winter Soldier",
+   "What If...?",
+   "Shang-Chi and the Legend of the Ten Rings",
+   "Eternals",
+   "Spider-Man: Far from Home",
+   "Spider-Man: No Way Home",
+   "Hawkeye (2021)",
+   "Moon Knight",
+   "Ms. Marvel",
+   "Doctor Strange in the Multiverse of Madness",
+   "Thor: Love and Thunder",
+   "Black Panther: Wakanda Forever",
+   "Ant-Man and the Wasp: Quantumania",
+   "Guardians of the Galaxy Vol. 3",
+   "Secret Invasion",
+   "Echo",
+   "The Marvels",
+   "Agatha All Along",
+   "Ironheart",
+   "Deadpool & Wolverine",
+   "Captain America: Brave New World",
+   "Thunderbolts*",
+   "The Fantastic Four: First Steps",
+   "Daredevil: Born Again"
+  ],
+  "eras": [
+   {
+    "name": "Phase One",
+    "sub": "Assembling the Avengers",
+    "from": "Iron Man",
+    "year": 2008
+   },
+   {
+    "name": "Phase Two",
+    "sub": "A wider, stranger world",
+    "from": "Iron Man 3"
+   },
+   {
+    "name": "Phase Three",
+    "sub": "The Infinity Saga ends",
+    "from": "Captain America: Civil War"
+   },
+   {
+    "name": "Phase Four",
+    "sub": "After the Blip",
+    "from": "WandaVision"
+   },
+   {
+    "name": "Phase Five",
+    "sub": "The Multiverse Saga",
+    "from": "Ant-Man and the Wasp: Quantumania"
+   },
+   {
+    "name": "Phase Six",
+    "sub": "A new team takes over",
+    "from": "The Fantastic Four: First Steps"
+   }
+  ],
+  "erasChrono": [
+   {
+    "name": "The First Avenger",
+    "sub": "1943–1949",
+    "from": "Captain America: The First Avenger"
+   },
+   {
+    "name": "Before Iron Man",
+    "sub": "1995",
+    "from": "Captain Marvel"
+   },
+   {
+    "name": "Earth Finds Out",
+    "sub": "2010–2012",
+    "from": "Iron Man",
+    "year": 2008
+   },
+   {
+    "name": "After New York",
+    "sub": "2012–2016",
+    "from": "Iron Man 3"
+   },
+   {
+    "name": "The Accords Era",
+    "sub": "2016–2018",
+    "from": "Captain America: Civil War"
+   },
+   {
+    "name": "Infinity War and the Blip",
+    "sub": "2018–2023",
+    "from": "Avengers: Infinity War"
+   },
+   {
+    "name": "The Multiverse Saga",
+    "sub": "2024 onward",
+    "from": "Loki"
+   }
+  ],
+  "crossovers": [
+   {
+    "name": "The Convergence",
+    "after": "Thor: The Dark World",
+    "note": "The film's ending leaves debris and a dead Asgardian behind; the series cleans it up the same week. Watch the film, then the episode.",
+    "order": [
+     {
+      "film": "Thor: The Dark World"
+     },
+     {
+      "show": "Marvel's Agents of S.H.I.E.L.D.",
+      "season": 1,
+      "episode": 8
+     }
+    ]
+   },
+   {
+    "name": "The HYDRA Uprising",
+    "after": "Captain America: The Winter Soldier",
+    "note": "S.H.I.E.L.D. collapses in the film, and the series deals with the fallout in its next two episodes. Watching these before the film spoils its whole third act.",
+    "order": [
+     {
+      "film": "Captain America: The Winter Soldier"
+     },
+     {
+      "show": "Marvel's Agents of S.H.I.E.L.D.",
+      "season": 1,
+      "episode": 17
+     },
+     {
+      "show": "Marvel's Agents of S.H.I.E.L.D.",
+      "season": 1,
+      "episode": 18
+     }
+    ]
+   },
+   {
+    "name": "Into the Age of Ultron",
+    "after": "Avengers: Age of Ultron",
+    "note": "The series hands off INTO the film and picks up straight after it — so one episode goes before Age of Ultron and one after.",
+    "order": [
+     {
+      "show": "Marvel's Agents of S.H.I.E.L.D.",
+      "season": 2,
+      "episode": 19
+     },
+     {
+      "film": "Avengers: Age of Ultron"
+     },
+     {
+      "show": "Marvel's Agents of S.H.I.E.L.D.",
+      "season": 2,
+      "episode": 20
+     }
+    ]
+   },
+   {
+    "name": "The Defenders Saga",
+    "after": "Marvel's Daredevil",
+    "note": "Six Netflix series that build to one team-up. This is the order they were designed to be watched in — not the order their seasons aired.",
+    "order": [
+     {
+      "show": "Marvel's Daredevil",
+      "season": 1
+     },
+     {
+      "show": "Marvel's Jessica Jones",
+      "season": 1
+     },
+     {
+      "show": "Marvel's Daredevil",
+      "season": 2
+     },
+     {
+      "show": "Marvel's Luke Cage",
+      "season": 1
+     },
+     {
+      "show": "Marvel's Iron Fist",
+      "season": 1
+     },
+     {
+      "show": "Marvel's The Defenders",
+      "season": 1
+     },
+     {
+      "show": "Marvel's The Punisher",
+      "season": 1
+     }
+    ]
+   },
+   {
+    "name": "The Multiverse Opens",
+    "after": "Loki",
+    "note": "Loki breaks the timeline, What If…? shows what that means, and the two Strange-adjacent films are the consequences. In this order they explain each other; in release order they don't.",
+    "order": [
+     {
+      "show": "Loki",
+      "season": 1
+     },
+     {
+      "show": "What If…?",
+      "season": 1
+     },
+     {
+      "film": "Spider-Man: No Way Home"
+     },
+     {
+      "film": "Doctor Strange in the Multiverse of Madness"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "dceu",
+  "name": "DC Universe",
+  "hero": "Wonder Woman",
+  "accent": "#0476f2",
+  "members": [
+   "Wonder Woman",
+   "Man of Steel",
+   "Batman v Superman",
+   "Suicide Squad",
+   "Justice League",
+   "Aquaman",
+   "Shazam",
+   "Birds of Prey",
+   "Wonder Woman 1984",
+   "The Suicide Squad",
+   "Peacemaker",
+   "Black Adam",
+   "Shazam! Fury of the Gods",
+   "The Flash",
+   "Blue Beetle",
+   "Aquaman and the Lost Kingdom",
+   "Smallville",
+   "Arrow",
+   "Gotham",
+   "The Flash (2014)",
+   "Constantine",
+   "Supergirl",
+   "Legends of Tomorrow",
+   "Lucifer",
+   "Black Lightning",
+   "Krypton",
+   "Titans (2018)",
+   "Doom Patrol",
+   "Swamp Thing (2019)",
+   "Pennyworth: The Origin of Batman's Butler",
+   "Batwoman",
+   "Watchmen",
+   "Watchmen: Chapter I",
+   "Watchmen: Chapter II",
+   "Stargirl",
+   "Superman & Lois",
+   "The Sandman",
+   "Gotham Knights",
+   "Lanterns"
+  ],
+  "summary": "The whole DC world — every film and series, woven together in release order.",
+  "nameTitle": true,
+  "mode": "saga",
+  "crossoversFrom": "arrowverse",
+  "eras": [
+   {
+    "name": "Before the Universe",
+    "sub": "The DC shows and films that stood alone",
+    "from": "Smallville"
+   },
+   {
+    "name": "The Snyder Era",
+    "sub": "Man of Steel and the films built on it",
+    "from": "Man of Steel"
+   },
+   {
+    "name": "The Arrowverse",
+    "sub": "The CW shows that became one world",
+    "from": "Arrow"
+   },
+   {
+    "name": "The Shared Universe",
+    "sub": "Suicide Squad through Aquaman",
+    "from": "Suicide Squad"
+   },
+   {
+    "name": "The Reset",
+    "sub": "Gunn's run-up and the last of the old slate",
+    "from": "The Suicide Squad"
+   }
+  ]
+ },
+ {
+  "id": "wizarding-world",
+  "name": "Harry Potter",
+  "hero": "Harry Potter and the Sorcerer's Stone",
+  "accent": "#7a5a2b",
+  "members": [
+   "Fantastic Beasts and Where to Find Them",
+   "Fantastic Beasts: The Crimes of Grindelwald",
+   "Fantastic Beasts: The Secrets of Dumbledore",
+   "Harry Potter and the Sorcerer's Stone",
+   "Harry Potter and the Chamber of Secrets",
+   "Harry Potter and the Prisoner of Azkaban",
+   "Harry Potter and the Goblet of Fire",
+   "Harry Potter and the Order of the Phoenix",
+   "Harry Potter and the Half-Blood Prince",
+   "Harry Potter and the Deathly Hallows"
+  ],
+  "summary": "The magic of Harry Potter and the wider wizarding world — from Newt Scamander's fantastic beasts to the Boy Who Lived's battle against Lord Voldemort across Hogwarts and beyond.",
+  "nameTitle": true,
+  "logoSrc": {
+   "invert": true
+  },
+  "mode": "saga",
+  "eras": [
+   {
+    "name": "Hogwarts",
+    "sub": "Harry's seven years",
+    "from": "Harry Potter and the Sorcerer's Stone"
+   },
+   {
+    "name": "Fantastic Beasts",
+    "sub": "Newt Scamander, decades earlier",
+    "from": "Fantastic Beasts and Where to Find Them"
+   }
+  ]
+ },
+ {
+  "id": "middle-earth",
+  "name": "Middle-earth",
+  "hero": "The Fellowship of the Ring",
+  "accent": "#c9a227",
+  "members": [
+   "The Rings of Power",
+   "The Hobbit: An Unexpected Journey",
+   "The Hobbit: The Desolation of Smaug",
+   "The Hobbit: The Battle of the Five Armies",
+   "The Lord of the Rings: The Fellowship of the Ring",
+   "The Lord of the Rings: The Two Towers",
+   "The Lord of the Rings: The Return of the King",
+   "The War of the Rohirrim"
+  ],
+  "summary": "Epic journeys through Tolkien's Middle-earth — hobbits, wizards, elves and men united against a rising darkness, from the Hobbit's adventure to the War of the Ring.",
+  "nameTitle": true,
+  "logoSrc": {
+   "invert": true
+  },
+  "mode": "saga",
+  "eras": [
+   {
+    "name": "The Lord of the Rings",
+    "sub": "Jackson's trilogy",
+    "from": "The Lord of the Rings: The Fellowship of the Ring"
+   },
+   {
+    "name": "The Hobbit",
+    "sub": "Sixty years before the Ring",
+    "from": "The Hobbit: An Unexpected Journey"
+   },
+   {
+    "name": "The Second Age",
+    "sub": "Thousands of years earlier",
+    "from": "The Lord of the Rings: The Rings of Power"
+   }
+  ]
+ },
+ {
+  "id": "conjuring-universe",
+  "name": "The Conjuring Universe",
+  "hero": "The Conjuring",
+  "accent": "#6b1f1f",
+  "members": [
+   "The Nun",
+   "The Nun II",
+   "Annabelle: Creation",
+   "Annabelle",
+   "The Conjuring",
+   "Annabelle Comes Home",
+   "The Curse of La Llorona",
+   "The Conjuring 2",
+   "The Conjuring: The Devil Made Me Do It",
+   "The Conjuring: Last Rites"
+  ],
+  "summary": "Drawn from the case files of paranormal investigators Ed and Lorraine Warren — a web of hauntings, demons and cursed artifacts that forms modern horror's scariest shared universe.",
+  "mode": "saga",
+  "eras": [
+   {
+    "name": "The Warren Files",
+    "sub": "The cases Ed and Lorraine took",
+    "from": "The Conjuring"
+   },
+   {
+    "name": "The Spin-offs",
+    "sub": "Annabelle, the Nun and the rest",
+    "from": "Annabelle"
+   }
+  ]
+ },
+ {
+  "id": "alien-predator",
+  "name": "Alien / Predator",
+  "hero": "Aliens",
+  "accent": "#3aff8c",
+  "members": [
+   "Prometheus",
+   "Alien: Covenant",
+   "Alien",
+   "Aliens",
+   "Alien 3",
+   "Alien Resurrection",
+   "Alien: Romulus",
+   "Alien: Earth",
+   "Predator",
+   "Predator 2",
+   "Predators",
+   "The Predator",
+   "Prey",
+   "Predator: Killer of Killers",
+   "Predator: Badlands",
+   "Alien vs. Predator",
+   "Aliens vs Predator: Requiem"
+  ],
+  "summary": "In space, no one can hear you scream — and in the jungle, something is hunting you. Two of science fiction's deadliest creatures across decades of terror.",
+  "mode": "saga",
+  "logoSrc": {
+   "title": "Alien"
+  },
+  "eras": [
+   {
+    "name": "The Alien Quadrilogy",
+    "sub": "Ripley's four films",
+    "from": "Alien"
+   },
+   {
+    "name": "The Crossover Years",
+    "sub": "When the two franchises met",
+    "from": "Alien vs. Predator"
+   },
+   {
+    "name": "The Modern Era",
+    "sub": "Both stories, reopened",
+    "from": "Alien: Covenant"
+   }
+  ],
+  "crossovers": [
+   {
+    "name": "Alien vs. Predator",
+    "after": "Alien: Resurrection",
+    "crossFranchise": true,
+    "note": "The only place the two stories actually touch. Both films sit in both threads, and neither one needs the other franchise's later entries.",
+    "order": [
+     {
+      "film": "Alien vs. Predator"
+     },
+     {
+      "film": "Aliens vs. Predator: Requiem"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "star-trek",
+  "name": "Star Trek",
+  "hero": "Star Trek",
+  "accent": "#c9a94b",
+  "members": [
+   "Star Trek: Enterprise",
+   "Star Trek: Discovery",
+   "Star Trek: Strange New Worlds",
+   "Star Trek",
+   "Star Trek Into Darkness",
+   "Star Trek Beyond",
+   "Star Trek: The Original Series",
+   "Star Trek: The Animated Series",
+   "Star Trek: The Motion Picture",
+   "Star Trek II: The Wrath of Khan",
+   "Star Trek III: The Search for Spock",
+   "Star Trek IV: The Voyage Home",
+   "Star Trek V: The Final Frontier",
+   "Star Trek VI: The Undiscovered Country",
+   "Star Trek: The Next Generation",
+   "Star Trek: Deep Space Nine",
+   "Star Trek: Voyager",
+   "Star Trek: Generations",
+   "Star Trek: First Contact",
+   "Star Trek: Insurrection",
+   "Star Trek: Nemesis",
+   "Star Trek: Lower Decks",
+   "Star Trek: Prodigy",
+   "Star Trek: Picard"
+  ],
+  "summary": "To boldly go where no one has gone before. Starfleet's crews explore the final frontier, seeking out new life and new civilizations across the galaxy.",
+  "mode": "saga",
+  "eras": [
+   {
+    "name": "The Original Era",
+    "sub": "The 1960s series and the six films it earned",
+    "from": "Star Trek",
+    "year": 1966
+   },
+   {
+    "name": "The Next Generation Era",
+    "sub": "TNG, Deep Space Nine and Voyager, side by side",
+    "from": "Star Trek: The Next Generation"
+   },
+   {
+    "name": "Enterprise",
+    "sub": "Made last in its era, set first in the story",
+    "from": "Star Trek: Enterprise"
+   },
+   {
+    "name": "The Kelvin Timeline",
+    "sub": "A separate continuity, three films",
+    "from": "Star Trek",
+    "year": 2009
+   },
+   {
+    "name": "The Streaming Era",
+    "sub": "Discovery, Picard and Strange New Worlds",
+    "from": "Star Trek: Discovery"
+   }
+  ],
+  "crossovers": [
+   {
+    "name": "In a Mirror, Darkly",
+    "after": "Star Trek: Enterprise",
+    "crossFranchise": true,
+    "note": "Enterprise's two-parter is a direct sequel to a 1968 Original Series episode, and it opens on that episode's ship. Watch The Tholian Web first or the cold open means nothing.",
+    "order": [
+     {
+      "show": "Star Trek",
+      "season": 3,
+      "episode": 9
+     },
+     {
+      "show": "Star Trek: Enterprise",
+      "season": 4,
+      "episode": 18
+     },
+     {
+      "show": "Star Trek: Enterprise",
+      "season": 4,
+      "episode": 19
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "transformers",
+  "name": "Transformers",
+  "hero": "Transformers",
+  "accent": "#0072ce",
+  "members": [
+   "Bumblebee",
+   "Transformers One",
+   "Rise of the Beasts",
+   "Transformers",
+   "Revenge of the Fallen",
+   "Dark of the Moon",
+   "Age of Extinction",
+   "The Last Knight"
+  ],
+  "summary": "Robots in disguise. The heroic Autobots and evil Decepticons wage their ancient war on Earth, with humanity caught in the crossfire.",
+  "mode": "saga",
+  "eras": [
+   {
+    "name": "The Bay Films",
+    "sub": "Five films, loud and connected",
+    "from": "Transformers",
+    "year": 2007
+   },
+   {
+    "name": "A Fresh Start",
+    "sub": "Smaller, and set earlier",
+    "from": "Bumblebee"
+   }
+  ]
+ },
+ {
+  "id": "dc-animated",
+  "name": "DC Animated",
+  "hero": "Batman: The Animated Series",
+  "accent": "#2d6cdf",
+  "members": [
+   "Batman: The Animated Series",
+   "Batman: Mask of the Phantasm",
+   "Batman & Mr. Freeze: Sub-Zero",
+   "The New Batman Adventures",
+   "Batman: Under the Red Hood",
+   "Justice League: Crisis on Two Earths",
+   "Justice League: Doom",
+   "Justice League: The Flashpoint Paradox",
+   "Justice League: War",
+   "Son of Batman",
+   "Teen Titans",
+   "Justice League Dark",
+   "Superman: Red Son",
+   "Batman: The Long Halloween, Part One",
+   "Batman: The Long Halloween, Part Two",
+   "Justice League: Warworld",
+   "Justice League: Crisis on Infinite Earths - Part One",
+   "Justice League: Crisis on Infinite Earths - Part Two",
+   "Justice League: Crisis on Infinite Earths - Part Three",
+   "Batman: Knightfall - Part 1: Knightfall"
+  ],
+  "summary": "DC's finest heroes in animated form — the Justice League, Batman and more in some of the most acclaimed superhero storytelling ever made.",
+  "nameTitle": true,
+  "mode": "saga",
+  "eras": [
+   {
+    "name": "The Animated Series",
+    "sub": "Gotham, as it was meant to look",
+    "from": "Batman: The Animated Series"
+   },
+   {
+    "name": "The Animated Movies",
+    "sub": "Feature-length, and darker for it",
+    "from": "Justice League: Crisis on Two Earths"
+   },
+   {
+    "name": "The Tomorrowverse",
+    "sub": "The reboot, and the Crisis it ends on",
+    "from": "Justice League: Warworld"
+   }
+  ]
+ },
+ {
+  "id": "x-men",
+  "name": "X-Men",
+  "hero": "X-Men",
+  "accent": "#f2b705",
+  "members": [
+   "X-Men: First Class",
+   "X-Men Origins: Wolverine",
+   "X-Men: Days of Future Past",
+   "X-Men: Apocalypse",
+   "Dark Phoenix",
+   "X-Men",
+   "X2",
+   "X-Men: The Last Stand",
+   "The Wolverine",
+   "Logan",
+   "Deadpool",
+   "Deadpool 2",
+   "The New Mutants",
+   "X-Men: The Animated Series",
+   "X-Men '97"
+  ],
+  "summary": "Feared and hated by the world they've sworn to protect, Marvel's mutants fight for a future where humans and the gifted can coexist.",
+  "mode": "saga",
+  "eras": [
+   {
+    "name": "The Animated Series",
+    "sub": "Where a generation met the X-Men",
+    "from": "X-Men: The Animated Series"
+   },
+   {
+    "name": "The Original Films",
+    "sub": "Singer's trilogy, and Wolverine alone",
+    "from": "X-Men",
+    "year": 2000
+   },
+   {
+    "name": "The First Class Era",
+    "sub": "The same team, three decades earlier",
+    "from": "X-Men: First Class"
+   },
+   {
+    "name": "Deadpool and the End of Fox",
+    "sub": "The run-out, and Logan's farewell",
+    "from": "Deadpool",
+    "year": 2016
+   },
+   {
+    "name": "X-Men '97",
+    "sub": "The animated series, continued",
+    "from": "X-Men '97"
+   }
+  ],
+  "crossovers": [
+   {
+    "name": "The Animated Series, Continued",
+    "after": "X-Men: The Animated Series",
+    "note": "X-Men '97 is a direct continuation of the 1990s series — same continuity, picking up from its finale nearly thirty years later.",
+    "order": [
+     {
+      "show": "X-Men: The Animated Series",
+      "season": 5
+     },
+     {
+      "show": "X-Men '97",
+      "season": 1
+     },
+     {
+      "show": "X-Men '97",
+      "season": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "monsterverse",
+  "name": "Monsterverse",
+  "hero": "Godzilla",
+  "accent": "#2ec16b",
+  "members": [
+   "Kong: Skull Island",
+   "Godzilla",
+   "Godzilla: King of the Monsters",
+   "Godzilla vs. Kong",
+   "Monarch: Legacy of Monsters",
+   "Godzilla x Kong: The New Empire"
+  ],
+  "summary": "Titans walk the Earth. Godzilla, King Kong and colossal ancient creatures clash while humanity fights to survive in their shadow.",
+  "nameTitle": true,
+  "mode": "saga",
+  "eras": [
+   {
+    "name": "The Titans Awake",
+    "sub": "Each monster introduced on its own",
+    "from": "Godzilla",
+    "year": 2014
+   },
+   {
+    "name": "Godzilla and Kong",
+    "sub": "Once they share the screen",
+    "from": "Godzilla vs. Kong"
+   }
+  ],
+  "crossovers": [
+   {
+    "name": "When Godzilla Met Kong",
+    "after": "Godzilla: King of the Monsters",
+    "crossFranchise": true,
+    "note": "Two separate monster franchises, joined. Watch Kong: Skull Island before these two or Kong arrives out of nowhere.",
+    "order": [
+     {
+      "film": "Godzilla vs. Kong"
+     },
+     {
+      "film": "Godzilla X Kong: The New Empire"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "arrowverse",
+  "name": "Arrowverse",
+  "hero": "The Flash (2014)",
+  "accent": "#e2231a",
+  "kind": "show",
+  "members": [
+   "Arrow",
+   "The Flash (2014)",
+   "Constantine",
+   "Vixen",
+   "Supergirl",
+   "Legends of Tomorrow",
+   "Freedom Fighters: The Ray",
+   "Black Lightning",
+   "Batwoman",
+   "Superman & Lois"
+  ],
+  "summary": "The CW's interconnected DC television universe — Green Arrow, the Flash, Supergirl and the time-travelling Legends team up across cities, Earths and timelines in a sprawling small-screen crossover saga.",
+  "nameTitle": true,
+  "mode": "episodes",
+  "order": "airdate",
+  "crossovers": [
+   {
+    "name": "Flash vs. Arrow",
+    "order": [
+     [
+      "The Flash (2014)",
+      1,
+      8
+     ],
+     [
+      "Arrow",
+      3,
+      8
+     ]
+    ]
+   },
+   {
+    "name": "Haunted (Constantine)",
+    "order": [
+     [
+      "Arrow",
+      4,
+      5
+     ]
+    ]
+   },
+   {
+    "name": "Legends of Today / Legends of Yesterday",
+    "order": [
+     [
+      "The Flash (2014)",
+      2,
+      8
+     ],
+     [
+      "Arrow",
+      4,
+      8
+     ]
+    ]
+   },
+   {
+    "name": "Worlds Finest",
+    "order": [
+     [
+      "Supergirl",
+      1,
+      18
+     ]
+    ]
+   },
+   {
+    "name": "Invasion!",
+    "order": [
+     [
+      "Supergirl",
+      2,
+      8
+     ],
+     [
+      "The Flash (2014)",
+      3,
+      8
+     ],
+     [
+      "Arrow",
+      5,
+      8
+     ],
+     [
+      "Legends of Tomorrow",
+      2,
+      7
+     ]
+    ]
+   },
+   {
+    "name": "Duet (the musical crossover)",
+    "order": [
+     [
+      "Supergirl",
+      2,
+      16
+     ],
+     [
+      "The Flash (2014)",
+      3,
+      17
+     ]
+    ]
+   },
+   {
+    "name": "Crisis on Earth-X",
+    "order": [
+     [
+      "Supergirl",
+      3,
+      8
+     ],
+     [
+      "Arrow",
+      6,
+      8
+     ],
+     [
+      "The Flash (2014)",
+      4,
+      8
+     ],
+     [
+      "Legends of Tomorrow",
+      3,
+      8
+     ]
+    ]
+   },
+   {
+    "name": "Elseworlds",
+    "order": [
+     [
+      "The Flash (2014)",
+      5,
+      9
+     ],
+     [
+      "Arrow",
+      7,
+      9
+     ],
+     [
+      "Supergirl",
+      4,
+      9
+     ]
+    ]
+   },
+   {
+    "name": "Crisis on Infinite Earths",
+    "order": [
+     [
+      "Supergirl",
+      5,
+      9
+     ],
+     [
+      "Batwoman",
+      1,
+      9
+     ],
+     [
+      "The Flash (2014)",
+      6,
+      9
+     ],
+     [
+      "Arrow",
+      8,
+      8
+     ],
+     [
+      "Legends of Tomorrow",
+      5,
+      1
+     ]
+    ]
+   },
+   {
+    "name": "Earth Crisis (Black Lightning tie-in)",
+    "order": [
+     [
+      "Black Lightning",
+      3,
+      9
+     ]
+    ]
+   },
+   {
+    "name": "Armageddon",
+    "order": [
+     [
+      "The Flash (2014)",
+      8,
+      1
+     ],
+     [
+      "The Flash (2014)",
+      8,
+      2
+     ],
+     [
+      "The Flash (2014)",
+      8,
+      3
+     ],
+     [
+      "The Flash (2014)",
+      8,
+      4
+     ],
+     [
+      "The Flash (2014)",
+      8,
+      5
+     ]
+    ]
+   }
+  ],
+  "eras": [
+   {
+    "name": "Starling City",
+    "sub": "Before it was a universe",
+    "from": "Arrow"
+   },
+   {
+    "name": "The Universe Forms",
+    "sub": "The Flash, Supergirl, Legends",
+    "from": "The Flash (2014)"
+   },
+   {
+    "name": "After Crisis",
+    "sub": "A rebuilt world",
+    "from": "Superman & Lois"
+   }
+  ]
+ },
+ {
+  "id": "walking-dead",
+  "name": "The Walking Dead Universe",
+  "hero": "The Walking Dead",
+  "accent": "#8a1c1c",
+  "kind": "show",
+  "members": [
+   "The Walking Dead",
+   "Fear the Walking Dead",
+   "The Walking Dead: Daryl Dixon",
+   "The Walking Dead: Dead City",
+   "The Walking Dead: World Beyond",
+   "Tales of the Walking Dead"
+  ],
+  "summary": "A world overrun by the dead. Across cities, coasts and continents, survivors build fragile communities, fight the living and the walkers, and learn what it costs to hold onto their humanity.",
+  "nameTitle": true,
+  "mode": "episodes",
+  "order": "airdate",
+  "crossovers": [
+   {
+    "name": "Morgan Crosses Over",
+    "order": [
+     [
+      "The Walking Dead",
+      8,
+      16
+     ],
+     [
+      "Fear the Walking Dead",
+      4,
+      1
+     ]
+    ]
+   }
+  ],
+  "eras": [
+   {
+    "name": "The Original",
+    "sub": "Rick's story",
+    "from": "The Walking Dead"
+   },
+   {
+    "name": "Fear",
+    "sub": "The outbreak from the other side of the country",
+    "from": "Fear the Walking Dead"
+   },
+   {
+    "name": "The Spin-off Era",
+    "sub": "What the survivors did next",
+    "from": "The Walking Dead: Dead City"
+   }
+  ]
+ },
+ {
+  "id": "stargate",
+  "name": "Stargate",
+  "hero": "Stargate SG-1",
+  "accent": "#3b7fd4",
+  "kind": "show",
+  "members": [
+   "Stargate SG-1",
+   "Stargate Atlantis",
+   "Stargate Universe"
+  ],
+  "summary": "An ancient ring built by a long-vanished race opens instant gateways across the galaxy. Military teams step through to strange new worlds, forging alliances and facing empires among the stars.",
+  "nameTitle": true,
+  "mode": "episodes",
+  "order": "airdate",
+  "crossovers": [
+   {
+    "name": "Lost City → Rising",
+    "order": [
+     [
+      "Stargate SG-1",
+      7,
+      21
+     ],
+     [
+      "Stargate SG-1",
+      7,
+      22
+     ],
+     [
+      "Stargate Atlantis",
+      1,
+      1
+     ],
+     [
+      "Stargate Atlantis",
+      1,
+      2
+     ]
+    ]
+   },
+   {
+    "name": "The Return",
+    "order": [
+     [
+      "Stargate Atlantis",
+      3,
+      10
+     ],
+     [
+      "Stargate Atlantis",
+      3,
+      11
+     ]
+    ]
+   },
+   {
+    "name": "The Pegasus Project",
+    "order": [
+     [
+      "Stargate SG-1",
+      10,
+      3
+     ]
+    ]
+   },
+   {
+    "name": "Midway",
+    "order": [
+     [
+      "Stargate Atlantis",
+      4,
+      17
+     ]
+    ]
+   },
+   {
+    "name": "First Contact / The Lost Tribe",
+    "order": [
+     [
+      "Stargate Atlantis",
+      5,
+      10
+     ],
+     [
+      "Stargate Atlantis",
+      5,
+      11
+     ]
+    ]
+   }
+  ],
+  "eras": [
+   {
+    "name": "SG-1",
+    "sub": "Ten seasons through the gate",
+    "from": "Stargate SG-1"
+   },
+   {
+    "name": "Atlantis",
+    "sub": "A city in another galaxy",
+    "from": "Stargate Atlantis"
+   },
+   {
+    "name": "Universe",
+    "sub": "Stranded aboard the Destiny",
+    "from": "Stargate Universe"
+   }
+  ]
+ },
+ {
+  "id": "dexter",
+  "name": "Dexter",
+  "hero": "Dexter",
+  "accent": "#b8232a",
+  "kind": "show",
+  "members": [
+   "Dexter",
+   "Dexter: New Blood",
+   "Dexter: Original Sin",
+   "Dexter: Resurrection"
+  ],
+  "summary": "By day a blood-spatter analyst, by night a killer who only kills killers. Dexter Morgan lives a double life bound by a strict code — across the years that made him and the reckonings that follow.",
+  "nameTitle": true,
+  "mode": "episodes",
+  "order": "airdate",
+  "eras": [
+   {
+    "name": "Miami",
+    "sub": "The original run",
+    "from": "Dexter",
+    "year": 2006
+   },
+   {
+    "name": "After Miami",
+    "sub": "New Blood, and what followed it",
+    "from": "Dexter: New Blood"
+   },
+   {
+    "name": "Origin and Return",
+    "sub": "The prequel, and the revival",
+    "from": "Dexter: Original Sin"
+   }
+  ]
+ },
+ {
+  "id": "pok-mon",
+  "name": "Pokémon",
+  "accent": "#ffcb05",
+  "members": [
+   "Pokémon",
+   "Pokémon Generations",
+   "Pokémon Horizons",
+   "Pokémon: The First Movie",
+   "Pokémon the Movie 2000",
+   "Pokémon 3: The Movie",
+   "Pokémon 4Ever",
+   "Pokémon Heroes",
+   "Pokémon: Jirachi Wish Maker",
+   "Pokémon: Lucario and the Mystery of Mew",
+   "Pokémon Ranger and the Temple of the Sea",
+   "Pokémon: Giratina and the Sky Warrior",
+   "Pokémon: Arceus and the Jewel of Life",
+   "Pokémon: Zoroark - Master of Illusions",
+   "Pokémon the Movie: White - Victini and Zekrom",
+   "Pokémon the Movie: Genesect and the Legend Awakened",
+   "Pokémon the Movie: Diancie and the Cocoon of Destruction",
+   "Pokémon the Movie: Hoopa and the Clash of Ages",
+   "Pokémon the Movie: Volcanion and the Mechanical Marvel",
+   "Pokémon the Movie: Mewtwo Strikes Back - Evolution",
+   "Pokémon: Detective Pikachu",
+   "Pokémon the Movie: Secrets of the Jungle"
+  ],
+  "summary": "Catch 'em all — two decades of Pokémon films and the animated series, woven together.",
+  "mode": "saga",
+  "eras": [
+   {
+    "name": "The Original Series",
+    "sub": "Ash leaves home — and the films between seasons",
+    "from": "Pokémon",
+    "year": 1997
+   },
+   {
+    "name": "Detective Pikachu",
+    "sub": "Live action, a story of its own",
+    "from": "Pokémon: Detective Pikachu"
+   },
+   {
+    "name": "Horizons",
+    "sub": "A new series, new heroes",
+    "from": "Pokémon Horizons"
+   }
+  ]
+ },
+ {
+  "id": "jurassic-park",
+  "name": "Jurassic Park",
+  "accent": "#c0392b",
+  "members": [
+   "Jurassic Park",
+   "The Lost World: Jurassic Park",
+   "Jurassic Park III",
+   "Jurassic World",
+   "Jurassic World: Fallen Kingdom",
+   "Jurassic World: Dominion",
+   "Jurassic World: Rebirth",
+   "Jurassic World: Camp Cretaceous",
+   "Jurassic World: Chaos Theory"
+  ],
+  "summary": "Life finds a way — the complete Jurassic saga from Isla Nublar to Camp Cretaceous.",
+  "mode": "saga",
+  "eras": [
+   {
+    "name": "Jurassic Park",
+    "sub": "Spielberg's park, and its two sequels",
+    "from": "Jurassic Park"
+   },
+   {
+    "name": "Jurassic World",
+    "sub": "The park reopens",
+    "from": "Jurassic World",
+    "year": 2015
+   },
+   {
+    "name": "After the Fall",
+    "sub": "Dinosaurs loose in the world",
+    "from": "Jurassic World: Dominion"
+   }
+  ]
+ },
+ {
+  "id": "how-to-train-your-dragon",
+  "name": "How to Train Your Dragon",
+  "accent": "#3a7ca5",
+  "members": [
+   "How to Train Your Dragon",
+   "How to Train Your Dragon 2",
+   "How to Train Your Dragon: The Hidden World",
+   "How to Train Your Dragon: Homecoming",
+   "Dragons: Race to the Edge",
+   "DreamWorks Dragons: Riders of Berk",
+   "DreamWorks Dragons: Defenders of Berk"
+  ],
+  "summary": "Hiccup and Toothless across every DreamWorks film and the Dragons series.",
+  "mode": "saga",
+  "eras": [
+   {
+    "name": "The Trilogy",
+    "sub": "Hiccup and Toothless",
+    "from": "How to Train Your Dragon"
+   },
+   {
+    "name": "Berk's Other Stories",
+    "sub": "The series and the specials",
+    "from": "Dragons: Race to the Edge"
+   }
+  ]
+ },
+ {
+  "id": "teenage-mutant-ninja-turtles",
+  "name": "Teenage Mutant Ninja Turtles",
+  "accent": "#3cb043",
+  "members": [
+   "Teenage Mutant Ninja Turtles II: The Secret of the Ooze",
+   "Teenage Mutant Ninja Turtles III",
+   "TMNT",
+   "Teenage Mutant Ninja Turtles (2014)",
+   "Teenage Mutant Ninja Turtles: Out of the Shadows",
+   "Teenage Mutant Ninja Turtles: Mutant Mayhem",
+   "Teenage Mutant Ninja Turtles (2003)",
+   "Teenage Mutant Ninja Turtles (2012)",
+   "Tales of the Teenage Mutant Ninja Turtles",
+   "Teenage Mutant Ninja Turtles (1990)",
+   "Rise of the Teenage Mutant Ninja Turtles"
+  ],
+  "summary": "Cowabunga — every Turtles film and animated series, from the sewers to the big screen.",
+  "mode": "saga",
+  "eras": [
+   {
+    "name": "The Original Films",
+    "sub": "The 1990s trilogy",
+    "from": "Teenage Mutant Ninja Turtles II: The Secret of the Ooze"
+   },
+   {
+    "name": "The 2003 Series",
+    "sub": "A darker, comic-faithful run",
+    "from": "Teenage Mutant Ninja Turtles (2003)"
+   },
+   {
+    "name": "The 2012 Series",
+    "sub": "The CG series, and the live-action films",
+    "from": "Teenage Mutant Ninja Turtles (2012)"
+   },
+   {
+    "name": "Mutant Mayhem",
+    "sub": "The newest continuity",
+    "from": "Teenage Mutant Ninja Turtles: Mutant Mayhem"
+   }
+  ],
+  "crossovers": [
+   {
+    "name": "Turtles Forever",
+    "after": "TMNT",
+    "crossFranchise": true,
+    "note": "The 1987 Turtles meet the 2003 Turtles — the one film that joins the separate continuities. Not in your library yet.",
+    "order": [
+     {
+      "film": "Turtles Forever"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "john-wick",
+  "name": "John Wick",
+  "accent": "#a30f1a",
+  "members": [
+   "John Wick",
+   "John Wick: Chapter 2",
+   "John Wick: Chapter 3 - Parabellum",
+   "John Wick: Chapter 4",
+   "Ballerina",
+   "The Continental"
+  ],
+  "summary": "The High Table saga — John Wick's war and the world of assassins around it.",
+  "mode": "saga",
+  "eras": [
+   {
+    "name": "The Four Chapters",
+    "sub": "Wick's own story",
+    "from": "John Wick",
+    "year": 2014
+   },
+   {
+    "name": "The Wider World",
+    "sub": "The Continental, and Ballerina",
+    "from": "The Continental (2023)"
+   }
+  ]
+ },
+ {
+  "id": "the-boys",
+  "name": "The Boys",
+  "accent": "#e40712",
+  "members": [
+   "The Boys",
+   "Gen V",
+   "The Boys Presents: Diabolical"
+  ],
+  "summary": "Supes gone bad — Vought's whole corrupt world, films + series woven together.",
+  "mode": "saga",
+  "exclude": [
+   "To All the Boys I've Loved Before|movie",
+   "The Boys in the Boat|movie",
+   "P.S. I Still Love You|movie",
+   "Always and Forever|movie"
+  ],
+  "eras": [
+   {
+    "name": "The Boys",
+    "sub": "Vought, and the Seven",
+    "from": "The Boys",
+    "year": 2019
+   },
+   {
+    "name": "Godolkin University",
+    "sub": "The next generation of supes",
+    "from": "Gen V"
+   }
+  ],
+  "crossovers": [
+   {
+    "name": "Gen V and The Boys",
+    "after": "Gen V",
+    "note": "Gen V sits between seasons 3 and 4 of The Boys, and season 4 opens on its ending. In air order you meet the consequences before the cause.",
+    "order": [
+     {
+      "show": "The Boys",
+      "season": 3
+     },
+     {
+      "show": "Gen V",
+      "season": 1
+     },
+     {
+      "show": "The Boys",
+      "season": 4
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "yellowstone",
+  "name": "Yellowstone",
+  "accent": "#6e5a3a",
+  "members": [
+   "Yellowstone",
+   "1883",
+   "1923",
+   "6666",
+   "Lawmen: Bass Reeves"
+  ],
+  "summary": "The Dutton saga — every chapter of Taylor Sheridan's ranch empire, in order.",
+  "mode": "saga",
+  "eras": [
+   {
+    "name": "The Duttons Now",
+    "sub": "The ranch in the present day",
+    "from": "Yellowstone (2018)"
+   },
+   {
+    "name": "The Prequels",
+    "sub": "How the Duttons got the land",
+    "from": "1883"
+   }
+  ]
+ },
+ {
+  "id": "hannibal-lecter",
+  "name": "Hannibal Lecter",
+  "accent": "#6b0f1a",
+  "members": [
+   "Manhunter",
+   "The Silence of the Lambs",
+   "Hannibal",
+   "Red Dragon",
+   "Hannibal Rising"
+  ],
+  "summary": "The complete Lecter chronology — from Manhunter to the series.",
+  "mode": "saga",
+  "eras": [
+   {
+    "name": "The Films",
+    "sub": "Lecter on screen",
+    "from": "The Silence of the Lambs"
+   },
+   {
+    "name": "Hannibal",
+    "sub": "The series — Will Graham's story",
+    "from": "Hannibal"
+   }
+  ]
+ },
+ {
+  "id": "avatar-the-last-airbender",
+  "name": "Avatar: The Last Airbender",
+  "accent": "#2a7de1",
+  "members": [
+   "Avatar: The Last Airbender",
+   "The Last Airbender",
+   "The Legend of Korra",
+   "Avatar Aang: The Last Airbender"
+  ],
+  "summary": "The Four Nations across every series and film (not James Cameron's Avatar).",
+  "mode": "saga",
+  "eras": [
+   {
+    "name": "The Animated World",
+    "sub": "Aang, and the Avatars after him",
+    "from": "The Legend of Korra"
+   },
+   {
+    "name": "Live Action",
+    "sub": "The film, and Netflix's series",
+    "from": "The Last Airbender"
+   }
+  ]
+ },
+ {
+  "id": "terminator",
+  "name": "Terminator",
+  "accent": "#8892a0",
+  "members": [
+   "The Terminator",
+   "Terminator 2",
+   "Terminator 3",
+   "Terminator Salvation",
+   "Terminator Genisys",
+   "Terminator: Dark Fate",
+   "Terminator: The Sarah Connor Chronicles",
+   "Terminator Zero"
+  ],
+  "summary": "Judgment Day and every timeline — the full Terminator saga, films + series.",
+  "mode": "saga",
+  "eras": [
+   {
+    "name": "The Cameron Films",
+    "sub": "The two that started it",
+    "from": "The Terminator"
+   },
+   {
+    "name": "The Sequels",
+    "sub": "Every attempt to continue it",
+    "from": "Terminator 3: Rise of the Machines"
+   },
+   {
+    "name": "Animated",
+    "sub": "A new timeline",
+    "from": "Terminator Zero"
+   }
+  ]
+ },
+ {
+  "id": "rocky-creed",
+  "name": "Rocky & Creed",
+  "accent": "#b0303a",
+  "members": [
+   "Rocky",
+   "Rocky II",
+   "Rocky III",
+   "Rocky IV",
+   "Rocky V",
+   "Rocky Balboa",
+   "Creed",
+   "Creed II",
+   "Creed III"
+  ],
+  "summary": "The Italian Stallion and the Creed legacy — the whole fight, in order.",
+  "mode": "saga",
+  "eras": [
+   {
+    "name": "Rocky",
+    "sub": "Balboa's six films",
+    "from": "Rocky",
+    "year": 1976
+   },
+   {
+    "name": "Creed",
+    "sub": "Adonis takes over",
+    "from": "Creed",
+    "year": 2015
+   }
+  ]
+ },
+ {
+  "id": "mission-impossible",
+  "name": "Mission: Impossible",
+  "accent": "#d4121a",
+  "members": [
+   "Mission: Impossible",
+   "Mission: Impossible II",
+   "Mission: Impossible III",
+   "Mission: Impossible - Ghost Protocol",
+   "Mission: Impossible - Rogue Nation",
+   "Mission: Impossible - Fallout",
+   "Mission: Impossible - Dead Reckoning",
+   "Mission: Impossible - The Final Reckoning"
+  ],
+  "summary": "Every impossible mission — Ethan Hunt and the IMF, in order.",
+  "mode": "saga",
+  "eras": [
+   {
+    "name": "The Early Missions",
+    "sub": "Before it became one long story",
+    "from": "Mission: Impossible",
+    "year": 1996
+   },
+   {
+    "name": "The Hunt Saga",
+    "sub": "Ghost Protocol onward, one continuous arc",
+    "from": "Mission: Impossible - Ghost Protocol"
+   }
+  ]
+ },
+ {
+  "id": "the-matrix",
+  "name": "The Matrix",
+  "accent": "#17a81a",
+  "members": [
+   "The Matrix",
+   "The Matrix Reloaded",
+   "The Matrix Revolutions",
+   "The Matrix Resurrections",
+   "The Animatrix"
+  ],
+  "summary": "The whole simulation — every film plus The Animatrix.",
+  "mode": "saga",
+  "eras": [
+   {
+    "name": "The Trilogy",
+    "sub": "Neo's story",
+    "from": "The Matrix",
+    "year": 1999
+   },
+   {
+    "name": "Resurrections",
+    "sub": "Twenty years later",
+    "from": "The Matrix Resurrections"
+   }
+  ]
+ },
+ {
+  "id": "resident-evil",
+  "name": "Resident Evil",
+  "accent": "#6e0d0d",
+  "members": [
+   "Resident Evil",
+   "Resident Evil: Apocalypse",
+   "Resident Evil: Extinction",
+   "Resident Evil: Afterlife",
+   "Resident Evil: Retribution",
+   "Resident Evil: The Final Chapter",
+   "Resident Evil: Welcome to Raccoon City",
+   "Resident Evil: Degeneration",
+   "Resident Evil: Death Island"
+  ],
+  "summary": "The T-virus everywhere — the live-action films, animated films and series.",
+  "mode": "saga",
+  "eras": [
+   {
+    "name": "The Anderson Films",
+    "sub": "Alice's six films",
+    "from": "Resident Evil",
+    "year": 2002
+   },
+   {
+    "name": "Reboots",
+    "sub": "Starting again, twice",
+    "from": "Resident Evil: Welcome to Raccoon City"
+   }
+  ]
+ },
+ {
+  "id": "men-in-black",
+  "name": "Men in Black",
+  "accent": "#9aa0a6",
+  "members": [
+   "Men in Black",
+   "Men in Black II",
+   "Men in Black 3",
+   "Men in Black: International"
+  ],
+  "summary": "Protecting the Earth from the scum of the universe — the whole MIB franchise.",
+  "mode": "saga",
+  "eras": [
+   {
+    "name": "The Trilogy",
+    "sub": "J and K",
+    "from": "Men in Black",
+    "year": 1997
+   },
+   {
+    "name": "International",
+    "sub": "A new pair of agents",
+    "from": "Men in Black: International"
+   }
+  ]
+ },
+ {
+  "id": "digimon",
+  "name": "Digimon",
+  "accent": "#ff7a18",
+  "members": [
+   "Digimon: Digital Monsters",
+   "Digimon: The Movie",
+   "Digimon Adventure 02: Revenge of Diaboromon",
+   "Digimon Adventure 02: The Beginning",
+   "Digimon Adventure tri. Part 1: Reunion",
+   "Digimon Adventure tri. Part 2: Determination",
+   "Digimon Adventure tri. Part 3: Confession",
+   "Digimon Adventure tri. Part 4: Loss",
+   "Digimon Adventure tri. Part 5: Coexistence",
+   "Digimon Adventure tri. Part 6: Future",
+   "Digimon Adventure: Last Evolution Kizuna",
+   "Digimon Adventure-BEYOND-",
+   "Digimon Tamers: Battle of Adventurers",
+   "Digimon Tamers: Runaway Locomon",
+   "Digimon Tamers",
+   "Digimon: Island of Lost Digimon",
+   "Digimon Frontier",
+   "Digimon Data Squad",
+   "Digimon Fusion",
+   "Digimon Ghost Game",
+   "Digimon Beatbreak",
+   "Digimon Adventure:"
+  ],
+  "summary": "Every Digivice, every Digidestined — eight series and fourteen films, from the 1999 Adventure through Beatbreak, woven into one timeline.",
+  "mode": "saga",
+  "hero": "Digimon: Digital Monsters",
+  "eras": [
+   {
+    "name": "Adventure and 02",
+    "sub": "Where it starts — the first Digidestined",
+    "from": "Digimon: Digital Monsters"
+   },
+   {
+    "name": "The Standalone Series",
+    "sub": "Tamers, Frontier, Data Squad and Fusion — each its own world",
+    "from": "Digimon Tamers"
+   },
+   {
+    "name": "Adventure tri.",
+    "sub": "The original kids, grown up",
+    "from": "Digimon Adventure tri. Part 1: Reunion"
+   },
+   {
+    "name": "The Reboot Era",
+    "sub": "Adventure retold, and the newest shows",
+    "from": "Digimon Adventure:",
+    "year": 2020
+   }
+  ]
+ }
+]

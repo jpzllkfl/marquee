@@ -1,0 +1,10 @@
+# Marquee server — core runtime dependencies (lightweight, no system libs needed).
+# The server itself is pure Python stdlib; these power specific features:
+Pillow            # artwork top-colour sampling + image cache helpers
+psutil            # Studio system vitals (CPU / RAM / network)
+numpy             # audio buffer handling for AI subtitle generation
+cloudscraper      # ThePosterDB set import (reaches past Cloudflare) — optional feature
+cryptography      # push notifications: seals each message for the one device it is for
+PyJWT             # push notifications: signs the server's short-lived sender note
+yt-dlp            # trailers and theme music: fetched once, then played from this server's own disk
+opencv-python-headless  # finds the subject of a backdrop so phone heroes are cropped around it

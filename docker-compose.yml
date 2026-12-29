@@ -1,0 +1,44 @@
+services:
+  marquee:
+    # `docker compose up -d --build` builds this from the source next to this file.
+    # `docker compose pull && docker compose up -d` uses the published image instead.
+    image: ghcr.io/jpzllkfl/marquee-server:latest
+    build: .
+    container_name: marquee
+    restart: unless-stopped
+    ports:
+      - "3200:3200"
+    environment:
+      # Everything here is OPTIONAL — leave it all blank and the first-run setup
+      # wizard walks you through it in the browser. Values set here OVERRIDE the
+      # wizard (handy for infra-as-code). Copy .env.example to .env to use these.
+      MEGAPLEX_NAME: "${MEGAPLEX_NAME:-Marquee}"
+      # Plex (skip if you'll choose "Use my folders" on the set-up screens):
+      MEGAPLEX_PLEX_URL: "${MEGAPLEX_PLEX_URL:-}"
+      MEGAPLEX_PLEX_TOKEN: "${MEGAPLEX_PLEX_TOKEN:-}"
+      # Artwork + discovery (free keys — recommended for good posters & requests):
+      MEGAPLEX_TMDB_KEY: "${MEGAPLEX_TMDB_KEY:-}"
+      MEGAPLEX_FANART_KEY: "${MEGAPLEX_FANART_KEY:-}"
+    volumes:
+      # Marquee's own files: settings, keys, PIN, library index, artwork. Keep this.
+      - ./data:/data
+      # YOUR media, read-only. Add one line per folder if they are in different places.
+      #  - Using your folders: mount them under /media, then give the set-up screens
+      #    paths like /media/movies.
+      #  - Using Plex: each file must be at the SAME path here as on the Plex server
+      #    (see "Where your files must be visible" in DEPLOY.md).
+      - /path/to/your/media:/media:ro
+
+    # ── Optional hardware transcoding ──────────────────────────────────────
+    # Intel (Quick Sync, untested in Docker): uncomment to pass the render node.
+    # devices:
+    #   - /dev/dri:/dev/dri
+    #
+    # NVIDIA (NVENC): install the NVIDIA Container Toolkit, then uncomment:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]

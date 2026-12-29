@@ -1,0 +1,228 @@
+# Builds Marquee for iOS + tvOS and uploads both to TestFlight, using an App Store
+# Connect API key (no Apple ID password, no 2FA, no Mac needed — runs on GitHub's
+# macOS runners). Code signing is handled by fastlane match: it stores one Apple
+# Distribution cert + App Store profiles encrypted on this repo's `ci-signing`
+# branch and re-imports them each run, so disposable CI runners share one identity.
+
+require "base64"
+require "spaceship"
+
+default_platform(:ios)
+
+platform :ios do
+  desc "Build iOS + tvOS and upload to TestFlight"
+  lane :beta do
+    key_id    = ENV["ASC_KEY_ID"]
+    issuer_id = ENV["ASC_ISSUER_ID"]
+
+    api_key = app_store_connect_api_key(
+      key_id: key_id,
+      issuer_id: issuer_id,
+      key_content: ENV["ASC_KEY_CONTENT"],
+      is_key_content_base64: true
+    )
+
+    # xcodebuild needs the API key as a file on disk to authenticate to the Apple
+    # Developer portal for automatic cloud signing. app_store_connect_api_key keeps
+    # the key in memory, so write it out ourselves.
+    key_path = File.expand_path("~/asc_authkey.p8")
+    File.write(key_path, Base64.decode64(ENV["ASC_KEY_CONTENT"]))
+
+    # Ensure the App ID + App Store Connect app record exist, using the API key
+    # only (no Apple ID / 2FA). `produce` can't do this with just an API key — its
+    # app-record step falls back to Apple's legacy web login ("No value found for
+    # username") — so talk to ConnectAPI directly, which the key authenticates.
+    bundle = "com.example.marquee"
+    bid = nil
+    begin
+      bid = Spaceship::ConnectAPI::BundleId.all.find { |b| b.identifier == bundle }
+      if bid.nil?
+        bid = Spaceship::ConnectAPI::BundleId.create(
+          name: "Marquee",
+          identifier: bundle,
+          platform: Spaceship::ConnectAPI::BundleIdPlatform::IOS
+        )
+        UI.success("Registered App ID #{bundle}")
+      else
+        UI.message("App ID #{bundle} already registered")
+      end
+    rescue => e
+      UI.important("App ID setup skipped: #{e.message}")
+    end
+
+    # The iPhone/iPad app receives notifications, so its App ID needs Apple's Push Notifications
+    # service switched on. Switching it on makes the stored iPhone profile out of date, so the
+    # profile is made again in the same run (renew_ios below).
+    renew_ios = ENV["MARQUEE_RENEW_PROFILES"].to_s == "1"
+    begin
+      if bid
+        has_push = bid.get_capabilities.any? { |c| c.capability_type.to_s == "PUSH_NOTIFICATIONS" }
+        if has_push
+          UI.message("Push Notifications already on for #{bundle}")
+        else
+          bid.create_capability("PUSH_NOTIFICATIONS")
+          renew_ios = true
+          UI.success("Turned on Push Notifications for #{bundle}")
+        end
+      end
+    rescue => e
+      UI.important("Push Notifications setup skipped: #{e.message}")
+    end
+
+    # Marquee on the car's screen (CarPlay video). Apple assigned the permission to the account on
+    # Nov 20 2026; it still has to be switched on for this App ID, and the iPhone profile made again.
+    # Apple does not document the name of this capability for the API, so the likely names are tried
+    # and Apple's own answer is printed (it usually lists the names it accepts).
+    begin
+      if bid
+        have = bid.get_capabilities.map { |c| c.capability_type.to_s }
+        UI.message("Capabilities on #{bundle}: #{have.sort.join(', ')}")
+        if have.any? { |t| t =~ /CARPLAY.*VIDEO|VIDEO.*CARPLAY/i }
+          UI.message("CarPlay video already on for #{bundle}")
+        else
+          tries = (ENV["MARQUEE_CARPLAY_CAPABILITY"].to_s.split(",").map(&:strip).reject(&:empty?) +
+                   %w[CARPLAY_VIDEO CARPLAY_VIDEO_APP CARPLAY_VIDEO_PLAYBACK]).uniq
+          done = false
+          tries.each do |name|
+            begin
+              bid.create_capability(name)
+              UI.success("Turned on #{name} for #{bundle}")
+              renew_ios = true
+              done = true
+              break
+            rescue => e
+              UI.important("#{name}: #{e.message.to_s[0, 1500]}")
+            end
+          end
+          UI.important("CarPlay video could not be switched on through the API") unless done
+        end
+      end
+    rescue => e
+      UI.important("CarPlay setup skipped: #{e.message}")
+    end
+
+    # A look-only run: stop here, before anything is signed, built or uploaded.
+    if ENV["MARQUEE_PROBE"].to_s == "1"
+      UI.important("Probe run: stopping before the build")
+      next
+    end
+
+    # The Apple TV build carries a small helper that fills the Top Shelf on the Apple TV home
+    # screen. It is its own bundle, so it needs its own App ID (and, below, its own profile).
+    shelf_bundle = "#{bundle}.topshelf"
+    begin
+      if Spaceship::ConnectAPI::BundleId.all.none? { |b| b.identifier == shelf_bundle }
+        Spaceship::ConnectAPI::BundleId.create(
+          name: "Marquee Top Shelf",
+          identifier: shelf_bundle,
+          platform: Spaceship::ConnectAPI::BundleIdPlatform::IOS
+        )
+        UI.success("Registered App ID #{shelf_bundle}")
+      else
+        UI.message("App ID #{shelf_bundle} already registered")
+      end
+    rescue => e
+      UI.important("Top Shelf App ID setup skipped: #{e.message}")
+    end
+
+    begin
+      if Spaceship::ConnectAPI::App.find(bundle).nil?
+        Spaceship::ConnectAPI::App.create(
+          name: ENV["MARQUEE_APP_NAME"] || "Marquee",
+          version_string: "1.0",
+          sku: "marquee-#{Time.now.strftime('%Y%m%d%H%M')}",
+          primary_locale: "en-US",
+          bundle_id: bid&.id,
+          platforms: ["IOS", "TV_OS"]
+        )
+        UI.success("Created App Store Connect app record")
+      else
+        UI.message("App Store Connect app record already exists")
+      end
+    rescue => e
+      UI.important("App record creation skipped (may need a one-time manual create in App Store Connect): #{e.message}")
+    end
+
+    # ---- Code signing via fastlane match ----
+    # Hand-rolling get_certificates on ephemeral runners is flaky (the cert's
+    # private key + WWDR intermediate don't reliably import into the CI keychain —
+    # "newly generated certificate not installed"), and cloud-managed distribution
+    # signing needs an entitlement this API key lacks. match solves both: it keeps
+    # one Apple Distribution cert + App Store profiles encrypted on a branch of this
+    # repo and re-imports the same identity every run, authenticating with the API key.
+    setup_ci
+
+    # Bump the build number to the run number so every upload is unique.
+    build_number = ENV["GITHUB_RUN_NUMBER"] || Time.now.strftime("%Y%m%d%H%M")
+
+    # XcodeGen bakes CFBundleVersion as a literal ("1"), so the CURRENT_PROJECT_VERSION
+    # xcarg is ignored and every upload collides ("bundle version must be higher").
+    # Stamp the run number straight into the generated plist so each build is unique.
+    set_info_plist_value(path: "Marquee/Info.plist", key: "CFBundleVersion", value: build_number)
+    # The helper inside the Apple TV app must carry the same build number as the app.
+    set_info_plist_value(path: "TopShelf/Info.plist", key: "CFBundleVersion", value: build_number)
+
+    # MARQUEE_PLATFORMS picks what to build ("iOS,tvOS" by default). A change that only touches
+    # the Apple TV app uploads just that, instead of a second identical iPhone build.
+    platforms = (ENV["MARQUEE_PLATFORMS"] || "").split(",").map(&:strip) & ["iOS", "tvOS"]
+    platforms = ["iOS", "tvOS"] if platforms.empty?
+
+    platforms.each do |platform|
+      # Distribution cert + App Store profile for this platform (created & stored
+      # on first run, reused thereafter).
+      # Only the Apple TV build contains the Top Shelf helper.
+      ids = platform == "tvOS" ? [bundle, shelf_bundle] : [bundle]
+      match(
+        type: "appstore",
+        app_identifier: ids,
+        platform: platform.downcase,
+        api_key: api_key,
+        git_url: ENV["MATCH_GIT_URL"],
+        # "ci-signing" holds a distribution cert (NT7Y9268G3) that no longer exists on the
+        # Developer Portal, so match could only fail on it. A fresh branch makes match issue
+        # and store a new cert + profiles; the old branch is left untouched.
+        git_branch: "ci-signing-2",
+        readonly: false,
+        force: platform == "iOS" && renew_ios
+      )
+      mapping = lane_context[SharedValues::MATCH_PROVISIONING_PROFILE_MAPPING] || {}
+      suffix = platform == "tvOS" ? " tvos" : ""
+      profile_name = mapping[bundle] || "match AppStore #{bundle}#{suffix}"
+      shelf_profile = mapping[shelf_bundle] || "match AppStore #{shelf_bundle}#{suffix}"
+      profiles = { bundle => profile_name }
+      profiles[shelf_bundle] = shelf_profile if platform == "tvOS"
+
+      build_app(
+        project: "Marquee.xcodeproj",
+        scheme: "Marquee",
+        destination: "generic/platform=#{platform}",
+        export_method: "app-store",
+        output_name: "Marquee-#{platform}.ipa",
+        clean: true,
+        xcargs: "CURRENT_PROJECT_VERSION=#{build_number} " \
+                "CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=YOURTEAMID " \
+                "CODE_SIGN_IDENTITY=\"Apple Distribution\" " \
+                "MARQUEE_APP_PROFILE=\"#{profile_name}\" " \
+                "MARQUEE_SHELF_PROFILE=\"#{shelf_profile}\"",
+        export_options: {
+          method: "app-store",
+          signingStyle: "manual",
+          teamID: "YOURTEAMID",
+          provisioningProfiles: profiles
+        }
+      )
+
+      # A check-only run builds and signs exactly as usual but uploads nothing.
+      if ENV["MARQUEE_NO_UPLOAD"].to_s == "1"
+        UI.important("Check-only run: not uploading Marquee-#{platform}.ipa")
+        next
+      end
+
+      upload_to_testflight(
+        api_key: api_key,
+        skip_waiting_for_build_processing: true,
+        ipa: "Marquee-#{platform}.ipa"
+      )
+    end
+  end
+end

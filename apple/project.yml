@@ -1,0 +1,117 @@
+# XcodeGen spec — generates Marquee.xcodeproj in CI (no .xcodeproj checked in).
+#   brew install xcodegen && xcodegen generate
+# One app target that ships to BOTH iPhone/iPad and Apple TV.
+
+name: Marquee
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "17.0"
+    tvOS: "17.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.9"
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: YOURTEAMID
+
+targets:
+  Marquee:
+    type: application
+    supportedDestinations: [iOS, tvOS]
+    deploymentTarget:
+      iOS: "17.0"
+      tvOS: "17.0"
+    sources:
+      - Marquee
+      - Shared
+    dependencies:
+      # Apple TV only: the helper that fills the Top Shelf on the Apple TV home screen
+      - target: MarqueeTopShelf
+        destinationFilters: [tvOS]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.marquee
+        PRODUCT_NAME: Marquee
+        # Apple TV only: lets the app hand its Top Shelf helper the server address (a shared
+        # keychain group). The iPhone/iPad build is signed exactly as before.
+        CODE_SIGN_ENTITLEMENTS[sdk=appletvos*]: Signing/MarqueeTV.entitlements
+        CODE_SIGN_ENTITLEMENTS[sdk=appletvsimulator*]: Signing/MarqueeTV.entitlements
+        # iPhone/iPad: notifications through Apple's push service (see Marquee/PushCenter.swift), and
+        # Marquee on the car's screen (CarPlay video; needs Apple's grant on the account).
+        CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]: Signing/MarqueeiOS.entitlements
+        CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]: Signing/MarqueeiOS.entitlements
+        # Set by the TestFlight lane (manual signing). Empty everywhere else.
+        PROVISIONING_PROFILE_SPECIFIER: $(MARQUEE_APP_PROFILE)
+        TARGETED_DEVICE_FAMILY: "1,2,3"            # iPhone, iPad, Apple TV
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_APPICON_NAME[sdk=appletvos*]: "App Icon & Top Shelf Image"
+        ASSETCATALOG_COMPILER_APPICON_NAME[sdk=appletvsimulator*]: "App Icon & Top Shelf Image"
+    info:
+      path: Marquee/Info.plist
+      properties:
+        CFBundleDisplayName: Marquee
+        UILaunchScreen: {}
+        UIApplicationSupportsIndirectInputEvents: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # The car's screen (CarPlay). The phone's own window still comes from the SwiftUI app;
+        # this only adds the scene CarPlay asks for. Apple TV ignores it.
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+          UISceneConfigurations:
+            CPTemplateApplicationSceneSessionRoleApplication:
+              - UISceneClassName: CPTemplateApplicationScene
+                UISceneConfigurationName: CarPlay
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).CarPlaySceneDelegate
+        UIBackgroundModes: [audio]                 # the native player keeps going when the phone locks (the car shows the picture)
+        ITSAppUsesNonExemptEncryption: false       # skips the TestFlight export-compliance prompt
+        LSApplicationQueriesSchemes: [youtube]     # fallback for a trailer the server cannot fetch
+        CFBundleURLTypes:                          # Top Shelf opens a title with marquee://title/<id> or marquee://play/<id>
+          - CFBundleURLName: com.example.marquee
+            CFBundleURLSchemes: [marquee]
+        MarqueeKeychainGroup: $(AppIdentifierPrefix)com.example.marquee.shared
+        NSLocalNetworkUsageDescription: "Marquee connects to your media server on your local network."
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true              # users connect to their own self-hosted server (often http on the LAN)
+
+  # The Top Shelf helper (Apple TV only). tvOS runs it outside the app to ask what to show
+  # above the app row on the home screen.
+  MarqueeTopShelf:
+    # A plain app extension, NOT tv-app-extension: that older kind starts through TVExtensionMain,
+    # which on current tvOS returns at once, so the helper quit the moment it was launched.
+    type: app-extension
+    platform: tvOS
+    deploymentTarget: "17.0"
+    sources:
+      - TopShelf
+      - Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.marquee.topshelf
+        PRODUCT_NAME: MarqueeTopShelf
+        TARGETED_DEVICE_FAMILY: "3"
+        SKIP_INSTALL: YES
+        CODE_SIGN_ENTITLEMENTS: Signing/TopShelf.entitlements
+        PROVISIONING_PROFILE_SPECIFIER: $(MARQUEE_SHELF_PROFILE)
+    info:
+      path: TopShelf/Info.plist
+      properties:
+        CFBundleDisplayName: Marquee
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.tv-top-shelf
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ContentProvider
+        UIRequiredDeviceCapabilities: [arm64]       # App Store validation asks for this on every 64-bit bundle
+        MarqueeKeychainGroup: $(AppIdentifierPrefix)com.example.marquee.shared
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true              # the viewer's own server, often http on the LAN

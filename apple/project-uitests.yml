@@ -1,0 +1,35 @@
+# The build check's project: everything in project.yml plus a test target that drives the Apple
+# TV app with the remote in the simulator. Kept apart so the App Store build never sees it.
+#   xcodegen generate --spec project-uitests.yml
+
+include:
+  - project.yml
+
+targets:
+  MarqueeUITests:
+    type: bundle.ui-testing
+    platform: tvOS
+    deploymentTarget: "17.0"
+    sources:
+      - UITests
+    dependencies:
+      - target: Marquee
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.marquee.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Marquee
+
+schemes:
+  Marquee:
+    build:
+      targets:
+        Marquee: all
+  MarqueeUITests:
+    build:
+      targets:
+        Marquee: all
+        MarqueeUITests: [test]
+    test:
+      targets:
+        - MarqueeUITests

@@ -1,0 +1,10 @@
+# Marquee — OPTIONAL on-device AI content-filter engines. These are heavier
+# (a few hundred MB of libs + models downloaded on first use to /data).
+# Enable in Docker with:  --build-arg WITH_AI=1
+# Without them, the content filter still works from embedded/imported subtitles,
+# imported scene lists, and hand-marked scenes — you just lose AUTO subtitle
+# generation and AUTO nudity scene detection.
+faster-whisper    # local speech-to-text → subtitles for the language filter
+nudenet           # local nudity detection → auto scene-skip (the ClearPlay-style scan)
+torch
+open_clip_torch
