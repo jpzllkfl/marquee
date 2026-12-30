@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams, useNavigate, useSearchParams, Link } from "react-router-dom";
 import { api, runtime, cleanTitle } from "../lib/api";
+import { noteSlot } from "../lib/warm";
 import type { Item } from "../lib/api";
 import { Ratings } from "../components/Ratings";
 import { warmWatch } from "../lib/prefetch";
@@ -35,6 +36,9 @@ export default function Title() {
     if (!it || it.missing || String(it.id).startsWith("tmdb-") || it.isCollection || it.isUniverse) return;
     api.ready(String(it.id), !!it.directPlay);
   }, [it]);
+  // Which pictures sit in this page's logo and backdrop spaces: the next title touched is
+  // fetched at the same sizes before its page opens (lib/warm.ts).
+  useEffect(() => { noteSlot("title-logo", it?.logo); noteSlot("title-art", it?.art); }, [it?.logo, it?.art]);
 
   // The picture at the top is the artwork, and it stays the artwork: the one thing that starts by
   // itself on this page is the title's music. The Trailer button plays the trailer right here, in
@@ -132,7 +136,7 @@ export default function Title() {
     );
   if (isLoading || !it)
     return (
-      <div className="grid h-screen place-items-center">
+      <div className="late-in grid h-screen place-items-center">
         <div className="h-10 w-10 animate-spin rounded-full border-2 border-white/15 border-t-white/80" />
       </div>
     );
@@ -340,7 +344,7 @@ export default function Title() {
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24" style={{ background: "linear-gradient(to top, #000, transparent)" }} />
           {sound(40, "fade-in absolute right-4 z-20", { top: "calc(env(safe-area-inset-top, 0px) + var(--under-bar, 72px))" })}
           <Back />
-          <div className="hero-in absolute inset-x-0 bottom-0 flex flex-col items-center px-4 pb-9 text-center">
+          <div className="absolute inset-x-0 bottom-0 flex flex-col items-center px-4 pb-9 text-center">
             {it.logo ? (
               <Img src={it.logo} alt={title} className="max-h-[150px] w-auto max-w-[90%] object-contain" style={{ filter: "drop-shadow(0 10px 32px rgba(0,0,0,0.98))" }} />
             ) : (
@@ -409,7 +413,7 @@ export default function Title() {
         </div>
         <Back />
         <div className="home-wide relative z-10 flex min-h-[inherit] flex-col justify-end px-4 pb-10 pt-32 sm:px-8">
-          <div className="hero-in min-w-0">
+          <div className="min-w-0">
             <div className={`hero-mark w-fit ${rolling ? "is-small" : ""}`}>
               {it.logo ? (
                 <Img src={it.logo} alt={title} className="max-h-[200px] w-auto max-w-[540px] object-contain object-left drop-shadow-2xl lg:max-h-[240px]" />

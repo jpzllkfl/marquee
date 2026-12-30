@@ -164,3 +164,23 @@ def get(key, data_fn):
         except Exception:
             pass
     return x
+
+
+def peek(key):
+    """The focus already measured for `key`, or None. Never measures."""
+    with _LOCK:
+        hit = _load().get(str(key))
+    return hit["x"] if hit else None
+
+
+def put(key, data):
+    """Measure these image bytes and remember the answer under `key`. A picture that cannot
+    be measured is remembered as centred, so it is not fetched again and again."""
+    x = focus_x(data)
+    with _LOCK:
+        _load()[str(key)] = {"x": 50 if x is None else x, "sig": "u" if x is not None else "none"}
+        try:
+            _save()
+        except Exception:
+            pass
+    return x

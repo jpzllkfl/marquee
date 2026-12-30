@@ -4,6 +4,17 @@ A quick, skimmable history of changes. Newest at the top.
 
 ---
 
+## v1.6.1 — 2026-12-30
+
+### 🎨 Artwork
+- On a phone, the wide picture at the top of Home, a library, a collection or a universe is held on its subject instead of being cut from the middle
+- A title's logo is there the moment its page opens: it is fetched when a card is touched and no longer fades in
+
+### ⚙️ System
+- The waiting ring on a title, collection or universe page shows only when a wait is long enough to notice
+
+---
+
 ## v1.6.0 — 2026-12-29
 
 ### ⚙️ System

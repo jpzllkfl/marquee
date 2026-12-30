@@ -41,6 +41,7 @@ import ProfileGate from "./lib/profile";
 import TizenRemote from "./components/TizenRemote";
 import { formatReady } from "./lib/img";
 import { startLookahead } from "./lib/lookahead";
+import { watchDetailLinks } from "./lib/warm";
 import { watchThemeLinks } from "./lib/themeMusic";
 import Home from "./pages/Home";              // eager: the landing page, so no first-paint flash
 // Everything else is a separate chunk, fetched only when its route is first visited.
@@ -171,6 +172,7 @@ const routeCodeReady: Promise<unknown> =
 // past 1.5 s it mounts anyway and behaves exactly as before.
 startLookahead();                          // posters start loading before they come into view
 watchThemeLinks(qc);                       // …and a title's music before its page opens
+watchDetailLinks(qc);                      // …and its logo, so the page opens with it showing
 const mount = () => createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={qc}>

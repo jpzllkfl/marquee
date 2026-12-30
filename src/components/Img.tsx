@@ -98,6 +98,45 @@ export function fitLike(next: string, like: string): string {
   return px > 0 ? fitUrl(n, px) : n;
 }
 
+/** Device pixels `given` has needed so far (undefined = never shown or asked for). */
+export function needOf(given?: string | null): number | undefined {
+  return given ? need.get(unshaped(given)[0]) : undefined;
+}
+
+/** Say ahead of time that `given` will be wanted `px` device pixels wide, so that wherever it
+    is shown first it is fetched once, at an address the larger space can use as well. */
+export function reserve(given?: string | null, px?: number): void {
+  if (!given || !px || !(px > 0)) return;
+  const [src] = unshaped(given);
+  if (!sizable(src)) return;
+  const had = need.get(src);
+  if (had === undefined || px > had) need.set(src, px);
+}
+
+const warmed = new Map<string, HTMLImageElement>();    // kept, so a fetch is not dropped half way
+
+/** Start fetching `given` now, `px` device pixels wide (or as wide as it has already needed,
+    if that is more), at the very address <Img> will then ask for. A sizable picture whose size
+    is not known is left alone: the wrong copy would be fetched for nothing. */
+export function preload(given?: string | null, px?: number): void {
+  if (!given || typeof Image === "undefined") return;
+  const [src] = unshaped(given);
+  let url = src;
+  if (sizable(src) && !failed.has(src)) {
+    reserve(src, px);
+    const want = need.get(src);
+    if (!want || !(want > 0)) return;
+    url = fitUrl(src, want);
+  }
+  if (warmed.has(url)) return;
+  if (warmed.size > 80) warmed.clear();
+  const im = new Image();
+  im.decoding = "async";
+  (im as HTMLImageElement & { fetchPriority?: string }).fetchPriority = "high";
+  im.src = url;
+  warmed.set(url, im);
+}
+
 type Props = ImgHTMLAttributes<HTMLImageElement>;
 
 const Img = forwardRef<HTMLImageElement, Props>(function Img({ src: given, onLoad, onError, ...rest }, outer) {

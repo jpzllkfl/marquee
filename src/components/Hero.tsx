@@ -3,7 +3,8 @@ import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, runtime, cleanTitle } from "../lib/api";
 import { sized, shaped } from "../lib/img";
-import { fitLike } from "./Img";
+import { fitLike, reserve } from "./Img";
+import { slotNeed } from "../lib/warm";
 import type { Item } from "../lib/api";
 import Img from "./Img";
 import TrailerVideo, { SoundButton } from "./TrailerVideo";
@@ -26,7 +27,8 @@ import { useAutoTrailers, useTrailer, warmTrailer } from "../lib/trailer";
 const READ = 5000;
 const STILL = 9000;
 
-type Slide = { id: string; src: string };
+// `fx`: where the subject sits across the picture (0-100), so a tall phone crop holds it in the middle
+type Slide = { id: string; src: string; fx?: number };
 
 function useIsPhone() {
   const [p, setP] = useState(() => (typeof window !== "undefined" ? window.innerWidth < 640 : false));
@@ -60,7 +62,7 @@ function Backdrop({ slide, className, style, alt }: { slide: Slide; className: s
           fetchPriority={idx === 0 && layers.length === 1 ? "high" : "auto"}
           onLoad={() => onLoad(l.id)} onError={() => onLoad(l.id)}
           className={className}
-          style={{ ...style, opacity: ready[l.id] || (idx === 0 && layers.length > 1) ? 1 : 0, transition: "opacity 650ms ease-out" }} />
+          style={{ ...style, ...(l.fx != null ? { objectPosition: `${l.fx}% top` } : null), opacity: ready[l.id] || (idx === 0 && layers.length > 1) ? 1 : 0, transition: "opacity 650ms ease-out" }} />
       ))}
     </>
   );
@@ -268,7 +270,10 @@ export default function Hero({ items }: { items: Item[] }) {
       onProgress={(k) => { if (bar.current) bar.current.style.width = `${k * 100}%`; }} />
   ) : null;
 
-  const slide: Slide = { id: String(it.id), src: srcOf(it) };
+  const slide: Slide = { id: String(it.id), src: srcOf(it), fx: isPhone ? it.artFocus ?? 50 : undefined };
+  // The logo is fetched once, large enough for this title's own page too: tapping through
+  // finds it already there instead of asking for a slightly larger copy.
+  if (it.logo) reserve(it.logo, slotNeed(it.isCollection || it.isUniverse ? "set-logo" : "title-logo"));
   const logoFilter = (it.logoInvert ? "brightness(0) invert(1) " : "") + "drop-shadow(0 4px 22px rgba(0,0,0,0.9))";
 
   const words = it.summary ? (

@@ -2062,6 +2062,148 @@ def _hero_portrait(rk):
     return url
 
 
+# ── Framing a wide picture in a tall phone hero ──
+# A phone shows about a third of a wide backdrop's width. Cut from the middle, a subject that
+# stands to one side is lost (a collection's or a universe's key art usually leaves room for a
+# title on one side). Each picture is measured once (server/artfocus.py), away from the request,
+# and the answer goes out with the page as `artFocus` (0-100, the CSS object-position X).
+_FOCUS_WAIT, _FOCUS_TRIED = [], {}
+_FOCUS_GUARD = threading.Lock()
+
+
+def _focus_key(url):
+    """A name for the picture behind an artwork address that changes when the picture does."""
+    url = re.sub(r"#r=[\d.]+$", "", str(url or ""))
+    m = re.match(r"https://assets\.fanart\.tv/fanart/(.+)$", url)
+    if m:
+        return "fx:" + m.group(1)
+    m = re.match(r"https://image\.tmdb\.org/t/p/(?:w\d+|original)(/[^?#]+)$", url)
+    if m:
+        return "tmdb:" + m.group(1)
+    u = urllib.parse.urlsplit(url)
+    m = None if u.netloc else re.match(r"/(bg|uploads)/([^/]+)$", u.path)
+    if m:                                             # a picture kept in this server's own folder
+        name = os.path.basename(urllib.parse.unquote(m.group(2)))
+        try:
+            fp = os.path.join(BG_DIR if m.group(1) == "bg" else UPLOAD_DIR, name)
+            return "file:%s/%s:%d" % (m.group(1), name, int(os.path.getmtime(fp)))
+        except OSError:
+            return None
+    if u.netloc or not re.match(r"/img(?:\.(?:jpg|png|webp))?$", u.path):
+        return None
+    q = urllib.parse.parse_qs(u.query)
+    if q.get("fx"):
+        return "fx:" + q["fx"][0]
+    rk = q.get("rk", [""])[0]
+    return "img:%s:%s:%s" % (rk, q.get("t", ["thumb"])[0], _art_e(rk)) if rk else None
+
+
+def _focus_bytes(key):
+    kind, _, rest = key.partition(":")
+    if kind == "fx":
+        return _fx_get(rest)[0]
+    if kind == "tmdb":
+        req = urllib.request.Request("https://image.tmdb.org/t/p/w780" + rest, headers={"User-Agent": "Marquee/1.0"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.read()
+    if kind == "file":
+        where, _, name = rest.rsplit(":", 1)[0].partition("/")
+        with open(os.path.join(BG_DIR if where == "bg" else UPLOAD_DIR, os.path.basename(name)), "rb") as f:
+            return f.read()
+    rk, t, _e = rest.rsplit(":", 2)
+    return _img_get(rk, t)[0]
+
+
+def _focus_worker():
+    while True:
+        with _FOCUS_GUARD:
+            key = _FOCUS_WAIT.pop(0) if _FOCUS_WAIT else None
+            if key is None:
+                _FOCUS_TRIED["running"] = False
+                return
+        try:
+            data = _focus_bytes(key)
+            if data:
+                artfocus.put("u:" + key, data)
+        except Exception as ex:
+            artfocus._note(ex)
+        time.sleep(0.05)
+
+
+def _art_focus(url, wait=0.0):
+    """Where to hold a picture when a phone crops it tall (0-100), or None when it has not
+    been measured yet: it is then measured in the background and the next answer has it.
+    `wait`: seconds this answer may be held for that measure (a page opened for the first time)."""
+    key = _focus_key(url) if url else None
+    if not key:
+        return None
+    x = artfocus.peek("u:" + key)
+    if x is not None:
+        return x
+    with _FOCUS_GUARD:
+        if time.time() - _FOCUS_TRIED.get(key, 0) < 3600:      # asked for lately: once is enough
+            return None
+        _FOCUS_TRIED[key] = time.time()
+        _FOCUS_WAIT.append(key)
+        start = not _FOCUS_TRIED.get("running")
+        _FOCUS_TRIED["running"] = True
+    if start:
+        threading.Thread(target=_focus_worker, daemon=True, name="art-focus").start()
+    end = time.time() + wait
+    while time.time() < end:
+        time.sleep(0.02)
+        x = artfocus.peek("u:" + key)
+        if x is not None:
+            return x
+    return None
+
+
+def _focus_src(d):
+    """The picture of a hero slide or a set page that a phone crops tall, or None when it
+    shows a tall one already (a title's phone picture is a textless poster)."""
+    if not isinstance(d, dict) or d.get("artFocus") is not None:
+        return None
+    set_page = d.get("isCollection") or d.get("isUniverse") or "arts" in d
+    if d.get("artMobile") and not set_page:
+        return None
+    return d.get("artMobile") or d.get("art")
+
+
+def _focus_for(d, wait=0.0):
+    """A hero slide, a collection or a universe with `artFocus` for the picture a phone shows."""
+    src = _focus_src(d)
+    x = _art_focus(src, wait) if src else None
+    return d if x is None else {**d, "artFocus": x}
+
+
+def _focus_now(slides, budget=4.0):
+    """Measure the pictures of freshly chosen hero slides before the page that holds them is
+    kept, so a slide is framed the first time it is seen. Called where a page is BUILT (in the
+    background, a few times an hour), never where it is answered."""
+    end = time.time() + budget
+    for d in slides or []:
+        if time.time() > end:
+            break
+        try:
+            key = _focus_key(_focus_src(d) or "")
+            if not key or artfocus.peek("u:" + key) is not None:
+                continue
+            with _FOCUS_GUARD:
+                _FOCUS_TRIED[key] = time.time()
+            data = _focus_bytes(key)
+            if data:
+                artfocus.put("u:" + key, data)
+        except Exception as ex:
+            artfocus._note(ex)
+    return slides
+
+
+def _focus_heroes(page):
+    if isinstance(page, dict) and isinstance(page.get("hero"), list):
+        return {**page, "hero": [_focus_for(x) for x in page["hero"]]}
+    return page
+
+
 def enrich_hero(item):
     """Give a hero item its title-logo art + genres. From the local catalog (no Plex
     round-trip); the logo URL still resolves through /img (fanart/TMDB) as before."""
@@ -5795,7 +5937,7 @@ def _build_home_body(profile=None):
     # HERO — a fresh, diverse billboard every build (not daily-stable): a random mix of
     # movies, shows, kids movies, kids TV and trending, PLUS one of your collections and
     # exactly one universe. So you rarely see the same lineup twice.
-    hero = _diverse_home_hero()
+    hero = _focus_now(_diverse_home_hero())
 
     rows = _apply_layout(rows, profile, "home",
                          secs=[(_K("movies"), "movie"), (_K("shows"), "show"), (_K("kidsmovies"), "movie"), (_K("kidstv"), "show"), (_K("anime"), "show")])
@@ -5936,7 +6078,7 @@ def _build_library_home_body(kind, profile=None):
     for it in pool[:16]:
         enrich_hero(it)
         (with_logo if it.get("logo") else without).append(it)
-    hero = (with_logo + without)[:7]
+    hero = _focus_now((with_logo + without)[:7], 2.0)
 
     # Spread the row TYPES down the page instead of piling every new/popular rail at the top:
     # pin Continue first, then round-robin New · Popular · Themed so variety recurs every ~3 rows.
@@ -21267,9 +21409,9 @@ class H(BaseHTTPRequestHandler):
                         _home = dict(_home, emptyLibrary=True)
                 except Exception:
                     pass
-                return self._send(200, _home)
+                return self._send(200, _focus_heroes(_home))
             if u.path == "/api/library/home":
-                return self._send(200, _limit_home(build_library_home(q.get("kind", ["movies"])[0], current_profile(self))))
+                return self._send(200, _focus_heroes(_limit_home(build_library_home(q.get("kind", ["movies"])[0], current_profile(self)))))
             if u.path == "/api/lists":
                 return self._send(200, {"lists": user_lists(current_profile(self))})
             if u.path == "/api/list":
@@ -21418,7 +21560,7 @@ class H(BaseHTTPRequestHandler):
                     if not any(not x.get("missing") for x in _ci):
                         return self._send(403, {"error": "restricted"})
                     _cd = {**_cd, "items": _ci, "count": len(_ci)}
-                return self._send(200, _cd)
+                return self._send(200, _focus_for(_cd, 0.4))
             if u.path == "/api/universes":
                 return self._send(200, {"items": _universes_limited(universes_recent((_cur_prof() or {}).get("id")))})
             if u.path == "/api/catalog/stats":
@@ -21449,7 +21591,7 @@ class H(BaseHTTPRequestHandler):
                     _ud = _universe_limited(_ud, current_profile(self))
                     if _ud is None:
                         return self._send(403, {"error": "restricted"})
-                return self._send(200, _ud)
+                return self._send(200, _focus_for(_ud, 0.4))
             if u.path == "/api/studio/sessions":
                 return self._send(200, {"items": studio_sessions()})
             if u.path == "/api/studio/history":

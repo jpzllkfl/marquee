@@ -13,6 +13,7 @@ import Img from "./Img";
 import { fit } from "../lib/img";
 import { useWant, WANT_LABEL } from "../lib/want";
 import { useThemeMusic } from "../lib/themeMusic";
+import { noteSlot } from "../lib/warm";
 
 const MotionLink = motion.create(Link);
 
@@ -71,6 +72,8 @@ export default function SetView({ data, eyebrow, ordered = false, posterHero = f
   // A background the owner picked for a universe leads the rotation: the page opens on it, and
   // goes to it the moment it is picked.
   useEffect(() => { if (data.artChosen) setBgi(0); }, [data.artChosen, data.art]);
+  // the logo's space on this page: the next collection or universe touched is fetched to fit it
+  useEffect(() => { noteSlot("set-logo", data.logo); }, [data.logo]);
   useEffect(() => {
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
     const id = setInterval(() => setBgi((i) => i + 1), 9000);
@@ -175,7 +178,7 @@ export default function SetView({ data, eyebrow, ordered = false, posterHero = f
 
   // bottom-left hero content, shared across desktop treatments
   const HeroContent = ({ tagline = false }: { tagline?: boolean }) => (
-    <motion.div initial={{ opacity: 0, y: 22 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }} className="max-w-3xl">
+    <motion.div initial={false} className="max-w-3xl">
       {data.logo ? (
         <Img src={data.logo} alt={name} className="max-h-[240px] w-auto max-w-[78%] object-contain object-left lg:max-h-[280px]" style={{ filter: (data.logoInvert ? "brightness(0) invert(1) " : "") + "drop-shadow(0 8px 30px rgba(0,0,0,0.8))" }} />
       ) : (
@@ -279,7 +282,7 @@ export default function SetView({ data, eyebrow, ordered = false, posterHero = f
           <div className="relative w-full overflow-hidden" style={{ height: "84vh", minHeight: 540 }} {...heroLP.handlers}>
             {mobileHeroSrc ? (
               <Img src={mobileHeroSrc} alt="" fetchPriority="high" decoding="async" className="h-full w-full object-cover"
-                style={{ objectPosition: mobilePortrait ? "center top" : "center 28%" }} />
+                style={{ objectPosition: `${posterHero ? 50 : data.artFocus ?? 50}% ${mobilePortrait ? "top" : "28%"}` }} />
             ) : (
               <div className="h-full w-full" style={{ background: `radial-gradient(120% 120% at 30% 0%, ${accent}44, #000)` }} />
             )}

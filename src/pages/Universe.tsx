@@ -13,7 +13,7 @@ export default function Universe() {
   useThemeMusic("universe", id);                                // from the first moment, not once the page has loaded
   if (isError && !data) return <NotFound label="This universe couldn’t be loaded." />;
   if (isLoading || !data) {
-    return <div className="grid h-screen place-items-center"><div className="h-9 w-9 animate-spin rounded-full border-2 border-white/15 border-t-white/80" /></div>;
+    return <div className="late-in grid h-screen place-items-center"><div className="h-9 w-9 animate-spin rounded-full border-2 border-white/15 border-t-white/80" /></div>;
   }
   if (data.mode === "episodes") {
     const eps = data.episodes ?? [];

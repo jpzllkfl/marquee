@@ -1,4 +1,5 @@
 // Data layer. Talks to our own backend (proxied through Vite in dev).
+import { harvest } from "./seed";
 
 export type MatchCandidate = { guid: string; name: string; year: string; score: number; summary: string; thumb: string };
 
@@ -125,7 +126,7 @@ export type SetDetail = {
   id: string; title?: string; name?: string; summary: string; accent?: string; logo?: string | null; logoInvert?: boolean;
   count: number; movieCount?: number; showCount?: number;
   totalRuntime?: number; yearFrom?: number | null; yearTo?: number | null; avgRating?: number | null;
-  art?: string | null; arts?: string[]; artPinned?: boolean; artChosen?: boolean; artMobile?: string | null; poster?: string | null;
+  art?: string | null; arts?: string[]; artPinned?: boolean; artChosen?: boolean; artMobile?: string | null; artFocus?: number; poster?: string | null;
   mode?: string; saga?: boolean; hasChrono?: boolean; order?: string; episodes?: Item[]; missingCount?: number; upNext?: Item | null;
   comingCount?: number; pathLength?: number;
   eras?: Era[];
@@ -197,10 +198,14 @@ function tonightPost<T>(what: string, body: unknown): Promise<T> {
   return fetch("/api/tonight/" + what, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
     .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json() as Promise<T>; });
 }
+const SEEDED = /^\/api\/(?:home|library|collections?|universes?|search|watchlist|mylist|list|item|trending|discover|person|recs|tonight)\b/;
 async function get<T>(path: string): Promise<T> {
   const r = await (early(path) ?? fetch(path, { headers: { Accept: "application/json" } }));
   if (!r.ok) throw new Error(`${path} -> ${r.status}`);
-  return r.json() as Promise<T>;
+  const j = await r.json();
+  // lists say where each title's logo is: kept, so its page can show it at once (lib/seed.ts)
+  if (SEEDED.test(path)) { try { harvest(j); } catch { /* never in the way of the answer */ } }
+  return j as T;
 }
 
 export type StreamStopped = { ok?: boolean; stopped?: boolean; reason?: string };
